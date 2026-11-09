@@ -33,6 +33,10 @@ netd() {
       cfg=/var/lib/rancher/k3s/agent/etc/containerd/config.toml
       bin=\$(sudo grep -m1 -oE 'bin_dirs? = \\[?\"[^\"]+' \$cfg | sed 's/.*\"//')
       conf=\$(sudo grep -m1 -oE 'conf_dir = \"[^\"]+' \$cfg | sed 's/.*\"//')
+      # Without flannel k3s leaves containerd's defaults.
+      bin=\${bin:-/opt/cni/bin}; conf=\${conf:-/etc/cni/net.d}; sudo mkdir -p \$bin \$conf
+      # containerd sets up each pod's loopback with the standard plugin.
+      [ -e \$bin/loopback ] || sudo cp /var/lib/rancher/k3s/data/cni/loopback \$bin/
       sudo install -m 0755 /tmp/physis-net/physis-cni \$bin/physis-cni
       sudo install -D -m 0600 /tmp/physis-net/node.kubeconfig /etc/physis-netd/kubeconfig
       sudo install -m 0755 /tmp/physis-net/physis-netd /usr/local/bin/physis-netd

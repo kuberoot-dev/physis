@@ -106,7 +106,7 @@ kind: Service
 metadata:
   name: eu-substrates
   namespace: $NS
-  annotations: {physis.kuberoot.dev/substrates: "e2e=physis-net,jurisdiction=EU"}
+  annotations: {physis.kuberoot.dev/substrates: "e2e=physis-net,zone=DE"}
 spec: {ports: [{name: http, port: 80, targetPort: 8080}]}
 YAML
 $K -n $NS wait --for=condition=Ready pod --all --timeout=300s >/dev/null || fail "pods not ready"

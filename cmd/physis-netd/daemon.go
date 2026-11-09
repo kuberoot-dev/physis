@@ -136,6 +136,7 @@ func (d *daemon) pass(ctx context.Context) error {
 	if err := d.writeConf(podCIDR); err != nil {
 		return err
 	}
+	s.Records = d.sweep(s.Records, podCIDR)
 	nodeAddr := netid.NodeAddress(podCIDR)
 	if d.tun == nil {
 		if d.tun, err = datapath.OpenTunnel(netid.TunnelDevice, d.o.mtu, d.o.mode, log.Printf); err != nil {
@@ -270,4 +271,29 @@ func (d *daemon) writeStatus(desired netid.Desired) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(d.o.runDir, "rules.nft"), []byte(d.lastRules), 0o644)
+}
+
+// staleAfter is how long an attachment whose network namespace is gone is
+// kept before the daemon releases it: the runtime calls DEL in the normal
+// course, and a fresh attachment's namespace may not be visible yet.
+const staleAfter = 2 * time.Minute
+
+// sweep releases attachments whose pod's network namespace no longer
+// exists. A sandbox whose setup failed after the plugin's ADD is not always
+// deleted by the runtime (k3s without the loopback plugin left twenty on
+// the stand), and its address would stay bound to the pod's identity.
+func (d *daemon) sweep(recs []netid.PodRecord, podCIDR *net.IPNet) []netid.PodRecord {
+	pool := &netid.Pool{Dir: filepath.Join(d.o.dataDir, "ipam"), Subnet: podCIDR}
+	var keep []netid.PodRecord
+	for _, r := range recs {
+		_, err := os.Stat(r.Netns)
+		if r.Netns == "" || !errors.Is(err, os.ErrNotExist) || time.Since(r.Created) < staleAfter {
+			keep = append(keep, r)
+			continue
+		}
+		err = errors.Join(datapath.TeardownPod(r.HostVeth), pool.Release(netid.Owner(r.ContainerID, r.IfName)),
+			netid.RemoveRecord(d.o.dataDir, r.ContainerID, r.IfName))
+		log.Printf("released %s of %s/%s: its network namespace %s is gone (%v)", r.IP, r.Namespace, r.Pod, r.Netns, err)
+	}
+	return keep
 }
