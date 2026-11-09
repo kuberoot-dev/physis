@@ -486,6 +486,239 @@ receipt with `return` (from, to, link, digest, bytes, seconds, and
 in the mailbox until `-return-ttl` and is pumped further by the agent. A
 return that cannot be sent is logged; it never fails the computation.
 
+### Forward secrecy: signed prekeys
+
+Sealing to the box key alone has no forward secrecy: the box key is
+derived from the identity key, so whoever later obtains an identity key
+opens every message sealed to it that they kept. An agent started with
+`-prekeys` adds the signed prekeys of Signal's X3DH:
+
+```yaml
+status:
+  prekeys:
+  - id: 3f1c9a07b2e45d18          # first 8 bytes of SHA-256 of the key
+    key: 9d0e...                  # X25519, hex
+    expires: "2026-11-11T12:00:00Z"
+    signature: 5ab2...            # identity key over id, key and expiry
+```
+
+`identity.PrekeyStore` makes a prekey with a lifetime of `-prekey-lifetime`
+(48 h by default) and a new one when the freshest has less than half its
+lifetime left, so a published prekey always outlives a message of up to
+half the lifetime. Private parts are kept in `<state>/prekeys/<id>.prekey`
+(0600), so a restarted agent still opens what was sealed to its live
+prekeys, and are erased when the prekey expires: the store forgets the key,
+overwrites the file with zeros and removes it. Every look-up erases expired
+prekeys first, so an expired prekey never opens anything even if the agent
+did not get round to rotating.
+
+A sender (`newMessage`, for requests, answers, bundles, acknowledgements
+and streams alike) picks, among the recipient's prekeys whose signature
+verifies against its identity, whose ID is the hash of the key and that
+outlive the message, the one published last. The sealing secret is then
+both agreements, ephemeral key with box key and ephemeral key with prekey,
+fed to HKDF with a derivation bound to both identities, the box key, the
+prekey and its ID. The prekey's ID is in the message header
+(`spec.prekey` of the Message object), so it is signed with the rest and
+is part of the authenticated data: removing it, changing it or re-signing
+the message as someone else leaves a message that does not verify or does
+not open. Opening needs the identity key (for the box-key agreement) and
+the prekey's private part; after the prekey is erased, the message is
+closed to the recipient and to anyone who takes the identity key later.
+The sender's ephemeral key is never stored.
+
+A message that would outlive every published prekey (a TTL over half the
+lifetime), and every message to an identity that publishes no prekeys, is
+sealed to the box key alone, as before. Whoever can write a Substrate's
+status can remove its prekeys (not forge them) and so force that older
+sealing; the mailbox policy below lets only the agent itself write its
+Substrate.
+
+### Workload and mandate identities
+
+Substrates are not the only identities any more. A problem carries the
+signature of whoever asked for it, and mandates name the keys they delegate
+to (`pkg/submit`, `pkg/mandate`):
+
+```yaml
+# Mandate (signed by the person's key, as before; delegates are part of it)
+spec:
+  principal: anna
+  namespace: team-a
+  delegates:
+  - {identity: "physis:k2x4...", name: planner-bot, notAfter: "2026-11-30T00:00:00Z"}
+  key: 65592fbb...
+  signature: ...
+---
+# Problem
+spec:
+  mandate: anna
+  requestID: job-42
+  data: {digest: "sha256:9f2c...", bytes: 245760, holder: "physis:mvmz..."}
+  submission:
+    signer: physis:k2x4...                 # the delegate's key, or the person's
+    mandate: mandate:sha256:5e1d...        # the identity of the mandate signed under
+    signature: <base64>
+```
+
+The chain is a chain of signatures. The person's key signs the mandate; the
+mandate's identity is its content address, `mandate:sha256:` over the
+signed body and signature, so any change to it, a delegate added or a
+budget raised, is another mandate. The mandate names the delegate keys. A
+delegate (or the person) signs the **workload identity**,
+`workload:sha256:` over the namespace, the spec without `submission` (the
+JSON of `v1alpha1.ProblemSpec`, which encoding/json writes in field order)
+and the mandate's identity. The spec names the dataset by digest
+(`spec.data`), so the signature covers the data too. The substrate's key
+signs the receipt, which records:
+
+```yaml
+workload: workload:sha256:...
+submitter: physis:k2x4...
+mandateID: mandate:sha256:...
+submissionSignature: <base64>
+dataDigest: sha256:9f2c...
+```
+
+The signature is over the workload identity itself, so a receipt alone
+shows, checkably and offline (`submit.VerifySignature`), which key asked
+for the result; with the problem's spec one checks that the workload
+identity is that spec's, and with the mandate that the key was delegated.
+
+**Checks.** The scheduler checks a submission against the mandate, after
+the mandate itself is verified against the trusted principals and before
+anything is planned, and records `status.workload`. The agent checks it
+again, reading the mandate and the principals itself, after it claims and
+before it moves data or computes: it does not take the scheduler's word.
+A refusal rejects the problem with a code:
+
+| Code | Cause |
+|---|---|
+| `SignatureMissing` | `-require-signed` is on and the problem has no `spec.submission` |
+| `SignatureInvalid` | the signature does not verify over this namespace, spec and mandate; the signer is malformed; it was signed under another version of the mandate; or there is no `requestID` |
+| `SignerNotDelegated` | the signature verifies, but the key is neither the principal's nor a delegate's valid now, or the problem names no mandate |
+
+`-require-signed` (scheduler and agent, off by default) makes a submission
+mandatory; a submission that is present is checked either way, since a
+claim that does not hold must not pass. A signed problem must carry a
+`requestID`: a copy replayed under another name is then refused as
+`Duplicate` by the existing idempotency check, which a signature over a
+nameless spec would not otherwise prevent. When the agent cannot read the
+mandate (the API is unreachable), it returns the problem to the pool
+instead of rejecting it.
+
+The agent's ClusterRole gains `get` on `mandates`, and its Role in the
+system namespace `get` on the `principals` ConfigMap, for this check.
+
+### SPIFFE
+
+Meshes do not check self-certifying keys; they check that a certificate
+chains to a trust bundle and carries a SPIFFE ID. `pkg/svid` maps physis
+identities to SPIFFE IDs in a trust domain (`physis.local` by default):
+
+| physis | SPIFFE ID |
+|---|---|
+| substrate `physis:<addr>` | `spiffe://<td>/substrate/<addr>` |
+| delegate key `physis:<addr>` | `spiffe://<td>/agent/<addr>` |
+| problem `ns/name` | `spiffe://<td>/workload/<ns>/<name>` |
+| mandate `ns/name` | `spiffe://<td>/mandate/<ns>/<name>` |
+
+**Issuing.** `physis-ca` (new command, `deploy/spiffe.yaml`, chart value
+`spiffe.enabled`) is the trust domain's CA: an ECDSA P-256 key and a
+self-signed CA certificate carrying `spiffe://<td>` (kept in `-ca-dir`).
+It serves `POST /physis/v1/svid` on the identity channel, with its own
+physis identity. The caller proves its identity in the TLS 1.3 handshake
+and sends a PKCS#10 request signed by a fresh ECDSA key of its own; the
+identity key never leaves the agent, and a request over an Ed25519 key is
+refused (it would read as a self-signed identity certificate). The CA
+decides from the API, on every request:
+
+- a substrate SVID only to the identity of exactly one live Substrate;
+- an agent SVID only to a key some verified mandate delegates to now;
+- a workload SVID only to the substrate that has the problem claimed and
+  running;
+- a mandate SVID only to the mandate's principal or a delegate.
+
+SVIDs are short-lived (`-ttl`, 1 h by default), never outlive the CA, have
+exactly one URI SAN, are not CAs and serve both ends of mutual TLS. The
+caller pins the CA's physis identity (`-svid-ca-id`), so the bundle it gets
+back comes from the CA it meant, without trust on first use, and it
+verifies the chain with go-spiffe before using it. The CA publishes the
+bundle (PEM and the SPIFFE bundle format), its identity and endpoint in the
+ConfigMap `physis-trust-bundle`.
+
+**Serving.** An agent started with `-svid-ca host:port -svid-ca-id
+physis:...` keeps its substrate SVID and renews it at half its lifetime,
+holds a workload SVID for every problem while it runs it, and drops it
+after. With `-svid-dir` it writes `svid.pem`, `svid_key.pem` (0600) and
+`svid_bundle.pem`, replaced whole on every rotation, the names and format
+spiffe-helper uses. With `-workload-api path` it serves the X.509 part of
+the SPIFFE Workload API (`FetchX509SVID`, `FetchX509Bundles`, streaming
+again on every rotation) on a unix socket, on the protobuf definitions
+go-spiffe ships; the JWT calls answer Unimplemented, and calls without the
+`workload.spiffe.io: true` header are refused as the specification
+requires. SPIRE attests the calling process and hands out only its
+registered SVIDs; this server does not: the socket is created 0600, so the
+attestation is the file's owner, which separates the agent's pod or user
+from others and not workloads from each other on one host.
+
+**Accepting SVID peers.** With `-svid-ca` the identity endpoint also
+accepts a peer that presents an X.509-SVID of a substrate or agent key of
+the trust domain: the chain is verified with go-spiffe
+(`x509svid.ParseAndVerify`) and the SPIFFE ID is mapped back to the physis
+identity, which then goes through the same resolution and policy as any
+peer (`identity.PeerMapper`, `Server.Peers`, `Client.Peers`). Self-signed
+identity certificates are accepted side by side. Accepting an SVID trusts
+the CA to have checked possession of the identity, which is what
+`physis-ca` does over the identity channel. With `-listen-svid` the agent
+also serves its objects on a second listener configured with go-spiffe's
+`tlsconfig.MTLSServerConfig`: plain SPIFFE mutual TLS, presenting the
+substrate SVID and accepting members of the trust domain, so a mesh
+client that knows nothing of physis is served by policy as the substrate
+its SVID names.
+
+### The mailbox policy
+
+RBAC cannot restrict an agent to deleting only its own Message objects: a
+Role names resources and verbs, not owners. `deploy/mailbox-policy.yaml`
+(chart value `mailboxPolicy.enabled`, off by default) adds owners in the
+API server with two ValidatingAdmissionPolicies (CEL,
+`admissionregistration.k8s.io/v1`, Kubernetes 1.30+):
+
+1. **Distinguishable agents.** Every agent runs under a ServiceAccount of
+   its own, `physis-agent-<substrate>`, with the bindings of `physis-agent`
+   (the chart creates one per fleet entry and binds them). The policy
+   `physis-substrate-owner` lets such an account create, update or delete
+   only the Substrate named after it, status included. So only
+   `physis-agent-s` can publish the key in substrate `s`'s status, its box
+   key and its prekeys.
+2. **The mapping.** CEL in admission cannot read Substrate objects, so the
+   scheduler (`-mailbox-identities physis-mailbox-identities`) writes a
+   ConfigMap from them: the identity's address without `physis:` to the
+   user `system:serviceaccount:<ns>:physis-agent-<substrate>`. A key two
+   substrates claim maps to nobody. Agents cannot write the ConfigMap.
+3. **The messages.** The policy `physis-mailbox`, bound with that ConfigMap
+   as its parameter (`parameterNotFoundAction: Deny`) to the mailbox's
+   namespace, holds every ServiceAccount of the namespace to these rules;
+   administrators outside it are not held:
+   - CREATE only when `params.data[spec.from without physis:]` is the
+     requester, and the label `physis.kuberoot.dev/to` names `spec.to`;
+   - no UPDATE at all, so labels cannot be moved to take a message;
+   - DELETE only when `params.data[spec.to without physis:]` of the old
+     object is the requester, or the requester is the sweeper,
+     `physis-scheduler` of the namespace.
+
+Expired messages addressed to others are now the sweeper's: the scheduler
+with `-sweep-messages` deletes them (a Role `physis-scheduler-mailbox`
+grants it `list, delete` on messages and the ConfigMap it writes). An
+agent's own sweep skips what the policy refuses. CEL in Kubernetes has no
+clock, so the policy cannot check that what the sweeper deletes has
+expired; the sweeper is trusted to delete only expired messages, as any
+account allowed to delete would be. Until the scheduler has written the
+mapping, agents cannot post; with the policy applied and agents still on
+the shared `physis-agent` account, no agent can post. The policy is
+therefore off unless agents are deployed per ServiceAccount.
+
 ### In the agent
 
 Off by default: without `-listen` the agent opens no port and publishes no
@@ -504,6 +737,12 @@ endpoints, so existing stands and the conformance suite are unchanged.
 | `-chunks dir` | the chunk store that keeps moved, received and returned data by content (default `<state>/chunks`) |
 | `-migrate-objects` | import the files of `-objects` into the chunk store at start |
 | `-return-wait 30s` `-return-ttl 24h` | how long the agent waits for the acknowledgement of a result moved back, and how long the result waits in the mailbox |
+| `-prekeys` `-prekey-lifetime 48h` | publish signed prekeys and erase them when they expire: relayed messages to this identity get forward secrecy |
+| `-require-signed` | run only problems whose `spec.submission` verifies against their mandate (the scheduler has a flag of the same name) |
+| `-svid-ca host:port` `-svid-ca-id physis:...` `-trust-domain` | keep X.509-SVIDs from the trust domain's CA and accept SVID peers on the identity endpoint |
+| `-svid-dir dir` | write the substrate's SVID, key and bundle as spiffe-helper does |
+| `-workload-api path` | serve the SPIFFE Workload API (X.509) on a unix socket |
+| `-listen-svid :7444` | serve the objects with plain SPIFFE mutual TLS for mesh clients |
 
 Every agent that holds its key publishes its box key, with or without these
 flags, so that answers and bundles can be sealed to it. The mailbox is in
@@ -515,9 +754,10 @@ The agent's ClusterRole gains `get, list, watch` on `links` (in
 `physis-agent-mailbox` in the agents' namespace grants `create, get, list,
 watch, delete` on `messages`. RBAC cannot tell whose a message is; the
 signatures do. An agent can read other agents' messages only as sealed
-bytes and cannot write one in another's name; deleting another agent's
-message is the most it can do, and that is a lost message, as on any
-network.
+bytes and cannot write one in another's name; without the mailbox policy,
+deleting another agent's message is the most it can do, and that is a lost
+message, as on any network. With the mailbox policy and per-agent
+ServiceAccounts the API server refuses that too.
 
 A stand run (envtest control plane with no nodes, three agents, B in DE/EU
 serving a 3 MB file to EU only): A in FR/EU fetched it and the bytes
@@ -541,8 +781,27 @@ endpoint, and A fetched again by the same address.
   They can drop, delay or replay messages: a replayed request is answered
   again to its own sender only, a replayed bundle is delivered again under
   the same name and digest, and nothing extends a message's signed expiry.
-- There is no forward secrecy: whoever later obtains an identity key opens
-  every message ever sealed to it that they kept.
+- Forward secrecy holds for relayed messages to an identity that runs with
+  `-prekeys`, within the prekey's lifetime: once a prekey is erased, its
+  messages are closed even to the identity key. Messages to identities
+  without prekeys, and messages that outlive every prekey, are sealed to
+  the box key alone and are open to whoever later obtains the identity key.
+  Erasure overwrites and removes the file; on a copy-on-write or
+  wear-levelled disk that is not a guarantee that the old blocks are gone.
+  The direct channel has the forward secrecy of TLS 1.3 itself.
+- A signed problem proves which key asked for it and under which version
+  of which mandate; the mandate proves which person delegated. The
+  canonical form of the spec is the JSON of the Go type, so a client in
+  another language must produce the same bytes (or sign through the Go
+  package).
+- An SVID is as good as the trust domain's CA. `physis-ca` holds its key on
+  disk, has no rotation of its CA certificate besides a new CA (whose bundle
+  is republished), and issues no JWT-SVIDs. The Workload API attests
+  callers by the socket's permissions only.
+- The mailbox policy was run in a real kube-apiserver (envtest) with the
+  requests impersonating ServiceAccounts; RBAC was bypassed there (the
+  impersonated users were also in `system:masters`), so the test shows
+  what admission alone refuses. It has not run on the stands' clusters.
 - Data moves and is kept chunk by chunk, and a test moves an object six
   times the memory budget it allows itself. The chunk store is a directory
   of files on one disk; it has no replication of its own, no erasure coding
@@ -608,6 +867,51 @@ detected at that chunk, commits refused for missing chunks, a lying digest,
 reordered chunks, a wrong size or an oversized chunk, names, listing and
 pruning.
 
+
+`go test ./pkg/identity ./pkg/relay` for forward secrecy:
+
+| Test | What it checks |
+|---|---|
+| `TestPrekeyForwardSecrecy` | a message sealed to a prekey opens with the store, also after a restart from disk, never with the identity key alone; after the prekey expires it is erased (no file left) and the message does not open, not from a store reloaded from disk and not with the box-key agreement alone |
+| `TestPrekeyHeaderIsSigned` | removing or changing the prekey in the header breaks the signature; re-signing as another sender leaves a message that does not open |
+| `TestPrekeysPublished` | a prekey signed by another identity, a swapped key under a valid signature, an extended expiry, a wrong ID and an expired prekey are ignored; no prekeys without a box key |
+| `TestPrekeyRotation` | a new prekey at half the lifetime, the freshest that outlives the message is chosen, a longer message is sealed to the box key alone and still opens, erasure counts |
+| `TestPrekeyBundleThroughRelay`, `TestPrekeyThroughObjects` | bundles and acknowledgements sealed to prekeys through the in-memory mailbox and through Message objects (`spec.prekey`); a bundle sealed to an erased prekey is not delivered and is dropped |
+
+`go test ./pkg/submit ./pkg/mandate ./cmd/physis-scheduler ./cmd/physis-agent` for workload identities:
+
+| Test | What it checks |
+|---|---|
+| `TestSignedByDelegate`, `TestSurvivesTheAPIServer` | a delegate's and the person's own signature verify, also after the problem and the mandate went through `kube.Encode`/`Decode`; the receipt's fields verify offline |
+| `TestRefusals` | 14 cases: unsigned with and without `-require-signed`, spec changed, dataset swapped, another namespace, another version of the mandate, no mandate, undelegated signer, delegation ended, mandate expired, a stranger's signature under the delegate's name, malformed signer, no requestID, a bad signature without `-require-signed` |
+| `TestWorkloadIDBindsEverything`, `TestDelegatesAreSigned` | the workload identity changes with namespace and mandate, not with the submission; delegates are signed, the mandate's identity changes with it, a mandate without delegates signs the bytes it signed before |
+| `TestSchedulerChecksSubmissions` (scheduler) | through the fake API: a signed problem gets `status.workload`; unsigned, tampered and undelegated ones are rejected with their codes |
+| `TestAgentChecksTheSubmission` (agent) | the agent refuses unsigned, tampered and undelegated work before moving data (nothing kept, no receipt); signed work runs and its receipt binds workload, signer, mandate and data digest and verifies offline |
+
+`go test ./pkg/svid ./cmd/physis-ca ./cmd/physis-agent` for SPIFFE (go-spiffe v2.9.0 on both sides):
+
+| Test | What it checks |
+|---|---|
+| `TestSPIFFEIDs` | the mapping both ways; workload, mandate and malformed IDs name no key |
+| `TestIssuedSVIDsVerifyWithGoSpiffe` | `x509svid.Verify` accepts an issued SVID and `x509svid.ParseRaw` its key; it refuses one expired, against another trust domain's bundle, signed by another CA of the same name, and the CA certificate as a leaf; no SVID outside the trust domain or beyond the CA |
+| `TestCAPersists` | the CA reloads from disk, refuses another trust domain, key 0600 |
+| `TestIssuerOverIdentityChannel` | substrate and workload SVIDs to the entitled identity; refusals for others; the client refuses a CA that is not the pinned identity; no SVID over an Ed25519 key |
+| `TestIssuerDecidesFromTheAPI` (CA) | live and silent substrates, unregistered keys, the claimant of a running problem and another substrate, delegates and strangers for agent SVIDs, mandate SVIDs for principal, delegate and a substrate; the published bundle parses with `spiffebundle.Parse` |
+| `TestFilesForSpiffeHelperConsumers` | files loaded with `x509svid.Load` and `x509bundle.Load` verify; key 0600; a rotation replaces them |
+| `TestKeepRenewsAtHalfLife` | renewal before expiry; the SVID is dropped when its keeper stops |
+| `TestWorkloadAPIInteropWithGoSpiffe` | go-spiffe's `workloadapi` client fetches both SVIDs and the bundle from the socket and verifies them; a watching `X509Source` sees a rotation; a call without the security header is `InvalidArgument`; socket 0600 |
+| `TestIdentityEndpointAcceptsSVIDPeers` | an SVID peer of a registered substrate is served on the identity endpoint; a workload SVID, another CA's SVID and an unregistered identity's are not |
+| `TestClientAcceptsSVIDServer` | a physis client accepts a server presenting the asked identity's SVID with the bundle, and refuses it without the bundle or when it names another identity |
+| `TestSVIDListenerWithGoSpiffeTLS` | both ends on go-spiffe's `tlsconfig`: the mesh client is served; a client authorizing another server ID and a client without an SVID fail |
+| `TestAgentKeepsItsSVIDs` (agent) | the agent's substrate SVID from a running issuer, written to files; a workload SVID held only while the problem runs |
+
+`KUBEBUILDER_ASSETS=<envtest binaries> go test ./pkg/relay -run 'Policy|IdentityMap'` for the mailbox policy (skipped without the binaries; run here with kube-apiserver 1.37.0):
+
+| Test | What it checks |
+|---|---|
+| `TestIdentityMap` | the mapping from substrates, a doubly claimed key maps to nobody; the ConfigMap is written once and not rewritten unchanged |
+| `TestMailboxPolicyInTheAPIServer` | `deploy/mailbox-policy.yaml` applied to a real kube-apiserver, agents a and b under their own ServiceAccounts: a cannot write substrate b or create substrate c; a sends a bundle to b as itself; a message from a in b's name is refused with the policy's message; a mislabelled message is refused; a cannot delete or relabel b's message; b takes the bundle and deletes its parts, a deletes its acknowledgement; a's sweep deletes only its own expired message, the sweeper deletes b's |
+
 `deploy/kubepkg/physis` checks that the chart and the distribution addon
 carry the same CRDs as `deploy/crds.yaml`.
 
@@ -630,9 +934,13 @@ carry the same CRDs as `deploy/crds.yaml`.
   checked and recorded but does not change the input. The link's energy is
   the model's; only its time is measured. The result's return is measured
   but not learned from.
-- **Workload identities.** Only substrates have identities. Problems,
-  datasets and people's mandates would need their own, and an interoperable
-  form (SPIFFE IDs and SVIDs) for existing service meshes.
+- **Identities, further.** Datasets are named by digest and bound into
+  the workload identity, not given identities of their own. JWT-SVIDs,
+  federation with other trust domains, rotation of the CA's own key, and
+  attestation of the process calling the Workload API (SPIRE's selectors)
+  are design; so is a canonical form of the spec that does not depend on
+  the Go type. Signed prekeys have no one-time prekeys besides them, and a
+  status writer can withhold them unless the mailbox policy is on.
 - **Transport by context.** One transport exists (HTTP/1.1 over TLS 1.3
   over TCP). QUIC between sites, RPC transports like Homa inside a data
   centre, multipath, and the choice among them by the application's delivery
@@ -653,12 +961,12 @@ carry the same CRDs as `deploy/crds.yaml`.
 
 | Point of the article | Status |
 |---|---|
-| 1. Addressing by identity, not by IP | Implemented for substrates: address, resolution, re-resolution after a move. Workloads and data: design |
+| 1. Addressing by identity, not by IP | Implemented for substrates: address, resolution, re-resolution after a move. Problems carry a signed workload identity bound to their mandate and dataset digest, mandates have content-addressed identities and delegate keys, and all of them have SPIFFE IDs and X.509-SVIDs for meshes |
 | 2. Link as an object with a price | Implemented earlier (`Link`, TC-17) |
 | 3. Data movement as a planned operation | Implemented for one content-addressed dataset with replicas: the plan carries a move step from the cheapest holder with fallbacks, the destination executes it by identity chunk by chunk (resumable, also through the mailbox) before computing, the digest is checked per chunk and end to end, the receipt records it, measured moves correct the link's time, and a requested return of the result is a priced step |
 | 4. Transport by context | Design |
 | 5. Policy by purpose and jurisdiction | Implemented in the planner and now also at the sending agent, by authenticated identity |
-| 6. Mutual authentication by default | Implemented on the identity channel (TLS 1.3 with identity keys; relay messages sealed to the recipient and signed by the sender); the rest of the cluster network is unchanged |
+| 6. Mutual authentication by default | Implemented on the identity channel (TLS 1.3 with identity keys; relay messages sealed to the recipient, with forward secrecy through signed prekeys, and signed by the sender; SVID peers accepted; the API server enforcing who may send and delete messages); the rest of the cluster network is unchanged |
 | 7. No global flat address space | Partly: the identity channel needs only that the endpoint be reachable, or the API server for the relay; the cluster's own pod network stays as it is |
 
 The migration path the article describes, "first links and the price of
