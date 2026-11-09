@@ -174,11 +174,12 @@ func identityCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	pub, err := netid.WireGuardPublic(identity.Of(k))
+	box, sig := identity.PublishBoxKey(k)
+	pub, err := netid.WireGuardPublic(identity.Of(k), box, sig)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("identity %s\npublicKeyHex %s\nwireguard %s\n", identity.Of(k), identity.Of(k).Hex(), pub)
+	fmt.Printf("identity %s\npublicKeyHex %s\nboxKey %s\nboxKeySignature %s\nwireguard %s\n", identity.Of(k), identity.Of(k).Hex(), box, sig, pub)
 	return nil
 }
 

@@ -7,7 +7,7 @@ apiVersion: v1
 kind: Node
 metadata:
   annotations:
-    net.physis.kuberoot.dev/announcement: '{"body":"eyJub2RlIjoibm9kZS1hIiwiaWRlbnRpdHkiOiJwaHlzaXM6NW1pYnRkM2I0bG9wN3BsbWhwaXFsamZ4eTI0Y3I1ZzJzc2k2NWNjNWtqeW9tdm5ncWdxNW0zeSIsImVuZHBvaW50IjoiMTAuMC4wLjExOjUxODIwIiwicG9kQ0lEUiI6IjEwLjI0NC4xLjAvMjQiLCJpc3N1ZWQiOiIyMDI2LTExLTA5VDEyOjAwOjAwWiJ9","signature":"B/T04G/pcefSXeDwsQT1K5hFpbXkVnxBZClIKset/73nqmnjPN2V6hheUFNzfb4Tx+EEmZOHjUve5zzssQV0Dg=="}'
+    net.physis.kuberoot.dev/announcement: '{"body":"eyJub2RlIjoibm9kZS1hIiwiaWRlbnRpdHkiOiJwaHlzaXM6NW1pYnRkM2I0bG9wN3BsbWhwaXFsamZ4eTI0Y3I1ZzJzc2k2NWNjNWtqeW9tdm5ncWdxNW0zeSIsImVuZHBvaW50IjoiMTAuMC4wLjExOjUxODIwIiwicG9kQ0lEUiI6IjEwLjI0NC4xLjAvMjQiLCJib3hLZXkiOiI2ZmM1NmNjYmUyNDk4NDViYjFmZDZmNjI5YzFmZGJhM2RlZDk5MTA3YzRhZWI0MGUzNzg5MDI0NzI2NjUzOTYzIiwiYm94S2V5U2lnbmF0dXJlIjoiNDE1ZjU5YTdkZGNmYTA2ZTk2YjgxMjAzMzc0ZWQ1OTRkODkwNzUxMTAzZGQwYzA4ZjY0NjQ2ZmZkN2E3MmQ0ZTM1MDIyNDY2MGY4MGEyMWFkYzE0Y2ZiNGMzOGM3M2UzMTM3OWM2YWU2ZmEzYzU0ZWJkODhhMWE5ZTNiNDY0MDUiLCJpc3N1ZWQiOiIyMDI2LTExLTA5VDEyOjAwOjAwWiJ9","signature":"Qi3y2+42jRSNg7hjfnX2l2jm5FfYGbYdl0wbeEUp2akq5TB+039xt6A0ByAi3SMaSunfxX7l6R8gxgzo7no1DQ=="}'
   name: node-a
 spec:
   podCIDR: 10.244.1.0/24
@@ -34,7 +34,7 @@ apiVersion: v1
 kind: Node
 metadata:
   annotations:
-    net.physis.kuberoot.dev/announcement: '{"body":"eyJub2RlIjoibm9kZS1iIiwiaWRlbnRpdHkiOiJwaHlzaXM6NG5xaWw1amVjYTN4dXM0c3M0amI0cTdmeG5nZTdxcWo0dWxyZmptY2VldWRxdjZvemZ0eXVhYSIsImVuZHBvaW50IjoiMTAuMC4wLjEyOjUxODIwIiwicG9kQ0lEUiI6IjEwLjI0NC4yLjAvMjQiLCJpc3N1ZWQiOiIyMDI2LTExLTA5VDEyOjAwOjAwWiJ9","signature":"6FR3kDyPDckb5ZpQfWhOf5BJ7NHLRF2P2JWiRJtJaL5eSDgyq6mCzIbPNT2AlETLmqBisQW3cWpkRqGZR98uCg=="}'
+    net.physis.kuberoot.dev/announcement: '{"body":"eyJub2RlIjoibm9kZS1iIiwiaWRlbnRpdHkiOiJwaHlzaXM6NG5xaWw1amVjYTN4dXM0c3M0amI0cTdmeG5nZTdxcWo0dWxyZmptY2VldWRxdjZvemZ0eXVhYSIsImVuZHBvaW50IjoiMTAuMC4wLjEyOjUxODIwIiwicG9kQ0lEUiI6IjEwLjI0NC4yLjAvMjQiLCJib3hLZXkiOiI2Y2RlN2RhYTlhNjRmODAzYjdkYzY2NGQzMDY2NDI0OWQyNzE0NGI4NWVmZTQ4YmRkMGQ2YzIxMzI5M2Q3ZTc3IiwiYm94S2V5U2lnbmF0dXJlIjoiMjg2N2Y4MzBkMjRlYTYwNDE4MWRiMTY1ZmZkYjc1ZDNkMWVjMWViNTYxODM0NDc4MGEzOWRjMWQ3OGMzYWJiOGJmMTZhNjQ2NDY2MGM2YmU4MTBmNmJhOTNmYzk2Y2Y5NTYxODY1MTBmYTEzMjY2NjFjOTBjNWZhMTc4NWJjMDMiLCJpc3N1ZWQiOiIyMDI2LTExLTA5VDEyOjAwOjAwWiJ9","signature":"WGd5OHfzMqa3LXgoRuQZdOpCMDnSUH6ebKmdWMlrvVU82l5FM5QoUVtYgZLhKuzoE22RnaR2ZSLn0wjROpY9BA=="}'
   name: node-b
 spec:
   podCIDR: 10.244.2.0/24
@@ -61,7 +61,7 @@ apiVersion: v1
 kind: Node
 metadata:
   annotations:
-    net.physis.kuberoot.dev/announcement: '{"body":"eyJub2RlIjoibm9kZS1jIiwiaWRlbnRpdHkiOiJwaHlzaXM6amJrY2M2eXB5YzV2ZGJrdXh2NzJ5d2dzZ3U0M24yYW9jbDRpZGpqcXh4Ym54eGkzcWdudWxtaSIsImVuZHBvaW50IjoiMTAuMC4wLjEzOjUxODIwIiwicG9kQ0lEUiI6IjEwLjI0NC4yLjAvMjQiLCJpc3N1ZWQiOiIyMDI2LTExLTA5VDEyOjAwOjAwWiJ9","signature":"N1JQpbMWtocZFK1Gs9MlSLwMY/ITPhbwhW6TN3zChamOvSvzx45+k+4/CQ01hxVG6utHA/mu1YOnXcStXMECAw=="}'
+    net.physis.kuberoot.dev/announcement: '{"body":"eyJub2RlIjoibm9kZS1jIiwiaWRlbnRpdHkiOiJwaHlzaXM6amJrY2M2eXB5YzV2ZGJrdXh2NzJ5d2dzZ3U0M24yYW9jbDRpZGpqcXh4Ym54eGkzcWdudWxtaSIsImVuZHBvaW50IjoiMTAuMC4wLjEzOjUxODIwIiwicG9kQ0lEUiI6IjEwLjI0NC4yLjAvMjQiLCJib3hLZXkiOiIxMjA4NmM5MWIzMGY5NGZjNTI4MmI5OTMyZGJmNjBjYzA4MmEyYmJjOWJiZDM3Y2I1NTAzMGQ0NzQzMzdhNTUxIiwiYm94S2V5U2lnbmF0dXJlIjoiNDlkZGJjYzNiMjU2MDdjOTg3NDdjM2NlMmNkMGQ0YzgzNjNmZjQ3NDAyMTEwZDg5OWRkMjVmZWRhNDY2NmY0Mjc2MmZlZDIzZGRjZGQxMmQzMTA2YWIwYmJmYmM1NDQzZTVjYWE0NjFlNjI5MWRhZWZhZGQ5MGQzOTlkOTQ3MGEiLCJpc3N1ZWQiOiIyMDI2LTExLTA5VDEyOjAwOjAwWiJ9","signature":"o4K1N8esme4QunDLVu6CyMKOwqlNWy9dUzRcDDyznSqB2NGuK/ubaDlHkJjn0sbtBUSdozVHgfZyzMbE1GddDw=="}'
   name: node-c
 spec:
   podCIDR: 10.244.3.0/24
@@ -280,7 +280,7 @@ status:
 ---
 containerID: c-web-0
 created: "2026-11-09T12:00:00Z"
-hostVeth: phyd73a414e8e1
+hostVeth: phvd73a414e8e1
 ifName: eth0
 ip: 10.244.1.2
 kind: PodRecord
@@ -291,7 +291,7 @@ podUID: uid-web-0
 ---
 containerID: c-anon
 created: "2026-11-09T12:00:00Z"
-hostVeth: phycaee3f94e09
+hostVeth: phvcaee3f94e09
 ifName: eth0
 ip: 10.244.1.3
 kind: PodRecord

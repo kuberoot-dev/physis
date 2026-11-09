@@ -219,7 +219,7 @@ func (d *daemon) announce(ctx context.Context, self *corev1.Node, podCIDR *net.I
 		return fmt.Errorf("no address to announce (set -node-ip)")
 	}
 	endpoint := net.JoinHostPort(ip, fmt.Sprint(d.o.port))
-	if cur, err := netid.ParseAnnouncement(self.Annotations[netid.AnnouncementAnnotation], self.Name, self.Spec.PodCIDR); err == nil &&
+	if cur, _, err := netid.ParseAnnouncement(self.Annotations[netid.AnnouncementAnnotation], self.Name, self.Spec.PodCIDR); err == nil &&
 		cur.Identity == d.id && cur.Endpoint == endpoint {
 		if _, ok := d.src.(*fileSource); !ok {
 			return nil

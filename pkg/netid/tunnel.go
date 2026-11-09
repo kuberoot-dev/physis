@@ -48,7 +48,7 @@ func Peers(self string, nodes []*corev1.Node, pin func(node string, id identity.
 			problems = append(problems, fmt.Sprintf("node %s: no announcement yet", n.Name))
 			continue
 		}
-		a, err := ParseAnnouncement(v, n.Name, n.Spec.PodCIDR)
+		a, pub, err := ParseAnnouncement(v, n.Name, n.Spec.PodCIDR)
 		if err != nil {
 			problems = append(problems, err.Error())
 			continue
@@ -64,7 +64,6 @@ func Peers(self string, nodes []*corev1.Node, pin func(node string, id identity.
 			}
 		}
 		claimed[a.Identity] = n.Name
-		pub, _ := WireGuardPublic(a.Identity)
 		out = append(out, Peer{Node: n.Name, Identity: a.Identity, PublicKey: pub, Endpoint: a.Endpoint, AllowedIPs: []string{a.PodCIDR}})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Node < out[j].Node })

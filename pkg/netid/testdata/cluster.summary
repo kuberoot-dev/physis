@@ -15,7 +15,7 @@ policies:
   physis:4dc7jv2nx6kt5apbhhme3oddokz2rznchwywytoju7mkaxfetpyueja holds [10.244.1.2 10.244.2.5] admits [10.244.1.2 10.244.2.2 10.244.2.5] anonymous=false
     refuses physis:hjz3xcbq535znxgs22p4cy2emlazdaueapsnm6u2qm54y4vachjbg5a: identity: refused by policy: physis:hjz3xcbq535z (substrate client-uk) is under jurisdiction "UK", the data allows [EU]
 tunnel peers:
-  node-b physis:4nqil5jeca3xus4ss4jb4q7fxnge7qqj4ulrfjmceeudqv6ozftyuaa key=s8IngXxcdj0QR3ONPQVwHKzrW/Fp+AFSQNlMglVsFlY= endpoint=10.0.0.12:51820 allowed=[10.244.2.0/24]
+  node-b physis:4nqil5jeca3xus4ss4jb4q7fxnge7qqj4ulrfjmceeudqv6ozftyuaa key=bN59qppk+AO33GZNMGZCSdJxRLhe/ki90NbCEyk9fnc= endpoint=10.0.0.12:51820 allowed=[10.244.2.0/24]
 problems:
   pod demo/forged: identity claim refused: identity: peer did not prove the key behind the identity: workload proof of physis:4dc7jv2nx6kt for demo/default
   netid: node node-c announces pod range 10.244.2.0/24, the control plane assigned "10.244.3.0/24"

@@ -26,13 +26,17 @@ const AnnouncementAnnotation = "net.physis.kuberoot.dev/announcement"
 // identity, where its tunnel listens and which pod range it carries. It is
 // signed by the identity, so whoever can write the Node object (the API
 // server, another node's credentials) cannot change what it says without
-// the key. The WireGuard key is not in it: peers derive it from the identity.
+// the key. The tunnel key is the identity's box key, with the identity's
+// signature over it (identity.PublishBoxKey), so it is checked against the
+// identity on its own, as the relay checks it.
 type Announcement struct {
-	Node     string      `json:"node"`
-	Identity identity.ID `json:"identity"`
-	Endpoint string      `json:"endpoint"`
-	PodCIDR  string      `json:"podCIDR"`
-	Issued   time.Time   `json:"issued"`
+	Node            string      `json:"node"`
+	Identity        identity.ID `json:"identity"`
+	Endpoint        string      `json:"endpoint"`
+	PodCIDR         string      `json:"podCIDR"`
+	BoxKey          string      `json:"boxKey"`
+	BoxKeySignature string      `json:"boxKeySignature"`
+	Issued          time.Time   `json:"issued"`
 }
 
 // Signed is an announcement and the signature over its exact bytes.
@@ -46,6 +50,9 @@ func (a Announcement) Sign(priv ed25519.PrivateKey) (string, error) {
 	if identity.Of(priv) != a.Identity {
 		return "", errors.New("netid: announcement signed by another key than its identity")
 	}
+	if a.BoxKey == "" {
+		a.BoxKey, a.BoxKeySignature = boxKey(priv)
+	}
 	body, err := json.Marshal(a)
 	if err != nil {
 		return "", err
@@ -58,8 +65,21 @@ func (a Announcement) Sign(priv ed25519.PrivateKey) (string, error) {
 // ParseAnnouncement checks an annotation value: the signature must be the
 // announced identity's, the node name the Node's it was read from, the pod
 // range the one the control plane assigned (Node.spec.podCIDR), and the
-// endpoint a host and port. A node cannot announce another node's range.
-func ParseAnnouncement(value, node, podCIDR string) (Announcement, error) {
+// endpoint a host and port, and the box key signed by the identity. A node
+// cannot announce another node's range. It returns the tunnel key.
+func ParseAnnouncement(value, node, podCIDR string) (Announcement, Key, error) {
+	a, err := parseAnnouncement(value, node, podCIDR)
+	if err != nil {
+		return a, Key{}, err
+	}
+	k, err := WireGuardPublic(a.Identity, a.BoxKey, a.BoxKeySignature)
+	if err != nil {
+		return a, Key{}, fmt.Errorf("netid: node %s: %w", node, err)
+	}
+	return a, k, nil
+}
+
+func parseAnnouncement(value, node, podCIDR string) (Announcement, error) {
 	var a Announcement
 	var s Signed
 	if err := json.Unmarshal([]byte(value), &s); err != nil {
@@ -90,9 +110,6 @@ func ParseAnnouncement(value, node, podCIDR string) (Announcement, error) {
 	}
 	if _, _, err := net.ParseCIDR(a.PodCIDR); err != nil {
 		return a, fmt.Errorf("netid: node %s: pod range %q: %w", node, a.PodCIDR, err)
-	}
-	if _, err := WireGuardPublic(a.Identity); err != nil {
-		return a, fmt.Errorf("netid: node %s: %w", node, err)
 	}
 	return a, nil
 }

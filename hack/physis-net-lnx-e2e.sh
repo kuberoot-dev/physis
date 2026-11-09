@@ -25,7 +25,7 @@ B_IP=${B_IP:-$(ssh -F "$SSHCFG" "$B" "ip -4 -o addr show scope global | awk '{pr
 CLUSTER=10.200.0.0/16; A_CIDR=10.200.1.0/24; B_CIDR=10.200.2.0/24
 D=/tmp/physis-net; DATA=/var/lib/physis-net-e2e; ST=/var/lib/physis-netd-e2e; RUN=/run/physis-netd-e2e
 OUT=${OUT:-results/netd-lnx.txt}; W=out/netd/e2e
-mkdir -p "$W" "$(dirname "$OUT")"
+rm -rf "$W"; mkdir -p "$W" "$(dirname "$OUT")"
 : > "$OUT"
 log() { echo "$*" | tee -a "$OUT"; }
 on() { local h=$1; shift; ssh -F "$SSHCFG" "$h" "$@"; }
@@ -62,6 +62,8 @@ cleanup() {
   done
 }
 trap cleanup EXIT
+cleanup >/dev/null 2>&1 # a fresh start: no pins, keys or attachments of an earlier run
+for h in "$A" "$B"; do on "$h" "sudo sysctl -qw net.ipv4.ip_forward=1"; done
 
 # conf SUBNET: the plugin's configuration, as the runtime passes it.
 conf() { printf '{"cniVersion":"1.1.0","name":"physis","type":"physis-cni","subnet":"%s","dataDir":"%s","mtu":1420}' "$1" "$DATA"; }
@@ -111,7 +113,7 @@ log "# CNI ADD result of web-0: $(cat "$W/add-web-0.json" | tr -d '\n ')"
 
 # state POLICY WEBPOD WEBNODE WEBIP: the cluster dump both daemons read.
 state() {
-  local policy=$1 webpod=$2 webnode=$3 webip=$4
+  local policy=$1 webpod=$2 webnode=$3 webip=$4 sliceip=${5:-$4}
   python3 - "$W" <<EOF | python3 hack/physis-net-lnx-state.py > "$W/state.yaml"
 import json, os, sys
 w = sys.argv[1]
@@ -133,7 +135,7 @@ print(json.dumps({"cluster": "$CLUSTER",
                  {"name": "client-uk", "zone": "GB", "jurisdiction": "UK", "publicKeyHex": "$(hexof client-uk)"}],
   "links": [{"name": "de-fr", "from": "DE", "to": "FR", "pathJurisdictions": ["EU"]},
             {"name": "de-gb", "from": "DE", "to": "GB", "pathJurisdictions": ["EU", "UK"]}],
-  "services": [{"name": "web", "clusterIP": "10.201.0.20", "port": 80, "targetPort": 8080, "endpoints": ["$webip"]},
+  "services": [{"name": "web", "clusterIP": "10.201.0.20", "port": 80, "targetPort": 8080, "endpoints": ["$sliceip"]},
                {"name": "web-id", "clusterIP": "10.201.0.21", "port": 80, "targetPort": 8080, "identity": "$(idof web)"},
                {"name": "anon-np", "clusterIP": "10.201.0.22", "port": 80, "targetPort": 8080, "nodePort": 30081, "endpoints": ["$ANON"]}]}))
 EOF
@@ -186,7 +188,9 @@ log ""; log "## 3. the identity moves: web-0 on $A goes, web-1 on $B takes the i
 cni "$A" DEL web web-0 $A_CIDR >/dev/null && on "$A" "sudo ip netns del pnet-web"
 WEB1=$(pod "$B" web1 web-1 $B_CIDR serve) || exit 1
 log "# web-1 $WEB1 on $B"
-state '{"jurisdictions":["EU"]}' web-1 node-b "$WEB1"; sleep 5
+# The EndpointSlice of "web" stays at web-0's address, as if its controller
+# had not caught up: only the identity service follows the identity.
+state '{"jurisdictions":["EU"]}' web-1 node-b "$WEB1" "$WEB"; sleep 5
 expect "identity service 10.201.0.21 follows the identity to $B" web-1 "$B" ceu "http://10.201.0.21/who"
 refused "from $A's anonymous pod it is refused by the policy that moved with it" "$A" anon "http://10.201.0.21/who"
 refused "UK client still refused" "$B" cuk "http://10.201.0.21/who"

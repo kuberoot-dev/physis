@@ -29,7 +29,7 @@ const (
 	TunnelDevice = "physis-wg"
 	// HostVethPrefix starts the name of every pod's host-side interface, so
 	// rules can tell traffic from pods by its interface.
-	HostVethPrefix = "phy"
+	HostVethPrefix = "phv"
 	// PodGateway is the next hop a pod is given: a link-local address
 	// answered by the host side of its veth through a static neighbour
 	// entry, so no address of the node's range is spent on gateways.

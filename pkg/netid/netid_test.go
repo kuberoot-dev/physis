@@ -31,7 +31,17 @@ func cidr(t testing.TB, s string) *net.IPNet {
 	return n
 }
 
-func TestWireGuardKeyFollowsIdentity(t *testing.T) {
+func pubOf(t testing.TB, priv ed25519.PrivateKey) Key {
+	t.Helper()
+	k, sig := identity.PublishBoxKey(priv)
+	pub, err := WireGuardPublic(identity.Of(priv), k, sig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pub
+}
+
+func TestWireGuardKeyIsTheBoxKey(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		_, priv, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
@@ -42,21 +52,19 @@ func TestWireGuardKeyFollowsIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		pub, err := WireGuardPublic(identity.Of(priv))
-		if err != nil {
-			t.Fatal(err)
+		if string(k.PublicKey().Bytes()) != string(identity.BoxKeyOf(priv).PublicKey().Bytes()) {
+			t.Fatal("clamping changed the public key")
 		}
-		if string(k.PublicKey().Bytes()) != string(pub[:]) {
-			t.Fatalf("public key derived from the identity differs from the private key's")
+		if pub := pubOf(t, priv); string(k.PublicKey().Bytes()) != string(pub[:]) {
+			t.Fatalf("published key differs from the private key's")
 		}
 	}
-	// Two nodes agree on a shared secret computed from each other's identity.
+	// Two nodes agree on a secret from each other's published keys.
 	a, b := key("a"), key("b")
-	pa, _ := WireGuardPublic(identity.Of(a))
-	pb, _ := WireGuardPublic(identity.Of(b))
-	ska, kb := WireGuardPrivate(a), WireGuardPrivate(b)
+	pa, pb := pubOf(t, a), pubOf(t, b)
+	ska, skb := WireGuardPrivate(a), WireGuardPrivate(b)
 	x, _ := ecdh.X25519().NewPrivateKey(ska[:])
-	y, _ := ecdh.X25519().NewPrivateKey(kb[:])
+	y, _ := ecdh.X25519().NewPrivateKey(skb[:])
 	xp, _ := ecdh.X25519().NewPublicKey(pb[:])
 	yp, _ := ecdh.X25519().NewPublicKey(pa[:])
 	s1, _ := x.ECDH(xp)
@@ -66,23 +74,17 @@ func TestWireGuardKeyFollowsIdentity(t *testing.T) {
 	}
 }
 
-func TestWireGuardRejectsWeakIdentity(t *testing.T) {
-	var neutral identity.ID
-	neutral[0] = 1 // the encoding of the neutral point (0, 1)
-	if _, err := WireGuardPublic(neutral); !errors.Is(err, ErrWeakKey) {
-		t.Errorf("neutral point: %v", err)
+func TestWireGuardKeyMustBeSignedByTheIdentity(t *testing.T) {
+	k, sig := identity.PublishBoxKey(key("intruder"))
+	if _, err := WireGuardPublic(idOf("node-b"), k, sig); !errors.Is(err, identity.ErrNoBoxKey) {
+		t.Errorf("another identity's box key accepted: %v", err)
 	}
-	// Not every 32 bytes are a point on the curve.
-	refused := 0
-	for i := 2; i < 40; i++ {
-		var y identity.ID
-		y[0] = byte(i)
-		if _, err := WireGuardPublic(y); err != nil {
-			refused++
-		}
+	own, ownSig := identity.PublishBoxKey(key("node-b"))
+	if _, err := WireGuardPublic(idOf("node-b"), k, ownSig); err == nil {
+		t.Error("a box key with the signature of another accepted")
 	}
-	if refused == 0 {
-		t.Error("no encoding off the curve was refused")
+	if _, err := WireGuardPublic(idOf("node-b"), own, ownSig); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -280,8 +282,8 @@ func TestAnnouncement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := ParseAnnouncement(v, "node-b", "10.244.2.0/24")
-	if err != nil || got.Identity != a.Identity || got.Endpoint != a.Endpoint {
+	got, pub, err := ParseAnnouncement(v, "node-b", "10.244.2.0/24")
+	if err != nil || got.Identity != a.Identity || got.Endpoint != a.Endpoint || pub != pubOf(t, k) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if _, err := (Announcement{Node: "node-b", Identity: idOf("other")}).Sign(k); err == nil {
@@ -294,37 +296,46 @@ func TestAnnouncement(t *testing.T) {
 	forged := strings.Replace(string(body), "10.0.0.12", "10.6.6.6", 1)
 	s.Body = base64.StdEncoding.EncodeToString([]byte(forged))
 	tampered, _ := json.Marshal(s)
-	if _, err := ParseAnnouncement(string(tampered), "node-b", "10.244.2.0/24"); !errors.Is(err, identity.ErrNotProven) {
+	if _, _, err := ParseAnnouncement(string(tampered), "node-b", "10.244.2.0/24"); !errors.Is(err, identity.ErrNotProven) {
 		t.Errorf("tampered endpoint: %v", err)
 	}
 	// Another key signs a body that names node-b's identity.
 	s.Body = base64.StdEncoding.EncodeToString(body)
 	s.Signature = base64.StdEncoding.EncodeToString(identity.SignNode(key("intruder"), body))
 	other, _ := json.Marshal(s)
-	if _, err := ParseAnnouncement(string(other), "node-b", "10.244.2.0/24"); !errors.Is(err, identity.ErrNotProven) {
+	if _, _, err := ParseAnnouncement(string(other), "node-b", "10.244.2.0/24"); !errors.Is(err, identity.ErrNotProven) {
 		t.Errorf("signature of another key: %v", err)
 	}
 	// A receipt-style signature of the same bytes is not an announcement.
 	s.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(k, body))
 	plain, _ := json.Marshal(s)
-	if _, err := ParseAnnouncement(string(plain), "node-b", "10.244.2.0/24"); err == nil {
+	if _, _, err := ParseAnnouncement(string(plain), "node-b", "10.244.2.0/24"); err == nil {
 		t.Error("a signature without the announcement's purpose was accepted")
 	}
-	if _, err := ParseAnnouncement(v, "node-a", "10.244.2.0/24"); err == nil {
+	if _, _, err := ParseAnnouncement(v, "node-a", "10.244.2.0/24"); err == nil {
 		t.Error("announcement copied onto another node was accepted")
 	}
-	if _, err := ParseAnnouncement(v, "node-b", "10.244.9.0/24"); err == nil {
+	if _, _, err := ParseAnnouncement(v, "node-b", "10.244.9.0/24"); err == nil {
 		t.Error("announcement of a range the control plane did not assign was accepted")
 	}
 	for _, ep := range []string{"node-b:51820", "10.0.0.12", "10.0.0.12:0"} {
 		a2 := a
 		a2.Endpoint = ep
 		v2, _ := a2.Sign(k)
-		if _, err := ParseAnnouncement(v2, "node-b", "10.244.2.0/24"); err == nil {
+		if _, _, err := ParseAnnouncement(v2, "node-b", "10.244.2.0/24"); err == nil {
 			t.Errorf("endpoint %q accepted", ep)
 		}
 	}
-	if _, err := ParseAnnouncement("not json", "node-b", "10.244.2.0/24"); err == nil {
+	// A body with another identity's box key, signed as node-b: the box key
+	// signature does not verify.
+	ik, isig := identity.PublishBoxKey(key("intruder"))
+	a3 := a
+	a3.BoxKey, a3.BoxKeySignature = ik, isig
+	v3, _ := a3.Sign(k)
+	if _, _, err := ParseAnnouncement(v3, "node-b", "10.244.2.0/24"); !errors.Is(err, identity.ErrNoBoxKey) {
+		t.Errorf("an announcement with a box key the identity did not sign: %v", err)
+	}
+	if _, _, err := ParseAnnouncement("not json", "node-b", "10.244.2.0/24"); err == nil {
 		t.Error("garbage accepted")
 	}
 }
@@ -678,7 +689,7 @@ func TestRulesetBasics(t *testing.T) {
 	d := Compute(state(t), nil)
 	for _, want := range []string{
 		"table inet physis\ndelete table inet physis\ntable inet physis {", // atomic replacement
-		`iifname "phyd73a414e8e1" ip saddr 10.244.1.2 accept`,              // a pod sends only from its address
+		`iifname "phvd73a414e8e1" ip saddr 10.244.1.2 accept`,              // a pod sends only from its address
 		"numgen random mod 2 vmap",                                         // load spread over endpoints
 		"tcp dport 30080 meta mark set meta mark | 0x4000 jump",            // NodePort, source-NATed
 		"ct state established,related accept",
