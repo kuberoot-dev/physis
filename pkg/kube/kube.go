@@ -31,6 +31,7 @@ var (
 	Receipts   = schema.GroupVersionResource{Group: v1.Group, Version: v1.Version, Resource: "receipts"}
 	Mandates   = schema.GroupVersionResource{Group: v1.Group, Version: v1.Version, Resource: "mandates"}
 	Links      = schema.GroupVersionResource{Group: v1.Group, Version: v1.Version, Resource: "links"}
+	Messages   = schema.GroupVersionResource{Group: v1.Group, Version: v1.Version, Resource: "messages"}
 )
 
 // Client wraps the dynamic client.

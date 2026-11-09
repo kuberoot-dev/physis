@@ -79,7 +79,7 @@ type DirStore struct {
 }
 
 func (s DirStore) Get(name string) (*Object, error) {
-	if !validName(name) {
+	if !ValidName(name) {
 		return nil, ErrNoObject
 	}
 	b, err := os.ReadFile(filepath.Join(s.Dir, name))
@@ -89,7 +89,8 @@ func (s DirStore) Get(name string) (*Object, error) {
 	return &Object{Data: b, Jurisdictions: s.Jurisdictions}, nil
 }
 
-func validName(name string) bool {
+// ValidName says whether name can name an object: a file name, not a path.
+func ValidName(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, `/\`) && len(name) <= 253
 }
 
@@ -115,28 +116,30 @@ func (s *Server) logf(format string, args ...any) {
 // Path of an object on the direct channel.
 const objectPath = "/physis/v1/objects/"
 
-// authorize finds an object and decides whether peer may have it.
-func (s *Server) authorize(ctx context.Context, peer ID, name string) (*Object, int, error) {
-	o, err := s.Store.Get(name)
-	if err != nil {
-		return nil, http.StatusNotFound, err
-	}
+// authorize finds an object and decides whether peer may have it. It
+// returns the peer's record whenever the peer resolves, refused or not, so
+// that a refusal can be sealed to it.
+func (s *Server) authorize(ctx context.Context, peer ID, name string) (*Object, Record, int, error) {
 	to, err := s.Resolver.Resolve(ctx, peer)
 	if err != nil {
 		// Only registered substrates receive data: an identity with no
 		// substrate has no jurisdiction to check.
-		return nil, http.StatusForbidden, fmt.Errorf("%w: %v", ErrRefused, err)
+		return nil, Record{}, http.StatusForbidden, fmt.Errorf("%w: %v", ErrRefused, err)
+	}
+	o, err := s.Store.Get(name)
+	if err != nil {
+		return nil, to, http.StatusNotFound, err
 	}
 	var links []plan.Link
 	if s.Links != nil {
 		if links, err = s.Links(ctx); err != nil {
-			return nil, http.StatusForbidden, fmt.Errorf("%w: links unknown: %v", ErrRefused, err)
+			return nil, to, http.StatusForbidden, fmt.Errorf("%w: links unknown: %v", ErrRefused, err)
 		}
 	}
 	if err := AllowSend(o.Jurisdictions, links, Record{ID: Of(s.Key), Zone: s.Zone}, to); err != nil {
-		return nil, http.StatusForbidden, err
+		return nil, to, http.StatusForbidden, err
 	}
-	return o, http.StatusOK, nil
+	return o, to, http.StatusOK, nil
 }
 
 // Handler serves GET /physis/v1/objects/{name} to authenticated peers. It
@@ -155,7 +158,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		name := r.PathValue("name")
-		o, code, err := s.authorize(r.Context(), peer, name)
+		o, _, code, err := s.authorize(r.Context(), peer, name)
 		if err != nil {
 			s.logf("identity: %s asked for %s: %v", peer.Short(), name, err)
 			http.Error(w, err.Error(), code)

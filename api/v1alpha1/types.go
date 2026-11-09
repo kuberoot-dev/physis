@@ -60,6 +60,13 @@ type SubstrateStatus struct {
 	// the key on every connection, so a stale or forged endpoint fails
 	// closed. Empty when the agent serves nothing.
 	Endpoints []Endpoint `json:"endpoints,omitempty"`
+	// BoxKey is the X25519 public key (hex) that relayed messages to this
+	// identity are sealed to, and BoxKeySignature (hex) is the identity
+	// key's signature over it. Whoever can write the status can replace
+	// the key but cannot sign the replacement, so a swapped key does not
+	// verify and nothing is sealed to it.
+	BoxKey          string `json:"boxKey,omitempty"`
+	BoxKeySignature string `json:"boxKeySignature,omitempty"`
 }
 
 // Transports of an endpoint.
@@ -67,8 +74,9 @@ const (
 	// TransportHTTPS is the agent's own listener: HTTP over TLS 1.3 with a
 	// self-signed certificate whose key is the substrate's identity key.
 	TransportHTTPS = "https"
-	// TransportRelay means reachable only through small signed messages
-	// exchanged via the API server (for agents behind NAT).
+	// TransportRelay means reachable through sealed messages kept as
+	// Message objects by the API server: for agents behind NAT, or away
+	// for a while.
 	TransportRelay = "api-relay"
 )
 
@@ -199,4 +207,24 @@ type LinkSpec struct {
 	BytesPerSecond    float64  `json:"bytesPerSecond,omitempty"`
 	PathJurisdictions []string `json:"pathJurisdictions,omitempty"`
 	Source            string   `json:"source"`
+}
+
+// MessageSpec is one relayed message between identities (package identity):
+// a request, a response, a part of a bundle or an acknowledgement. The
+// payload is sealed to the recipient's box key and the signature is the
+// sender's identity key over every other field, so the API server, and
+// whoever can read or write the object, can drop or delay a message but can
+// neither read nor change it.
+type MessageSpec struct {
+	// To and From are identity addresses (physis:...).
+	To   string `json:"to"`
+	From string `json:"from"`
+	// Kind is request, response, bundle or ack.
+	Kind string `json:"kind"`
+	// Nonce (hex) ties a response to its request, and the parts of a
+	// bundle to each other and to their acknowledgement.
+	Nonce     string    `json:"nonce"`
+	Payload   []byte    `json:"payload"`
+	Signature []byte    `json:"signature"`
+	Expires   time.Time `json:"expires"`
 }

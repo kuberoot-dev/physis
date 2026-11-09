@@ -204,3 +204,44 @@ spec:
               bytesPerSecond: {type: number, minimum: 0}
               pathJurisdictions: {type: array, items: {type: string}}
               source: {type: string}
+---
+# The identity relay's mailbox (docs/network.md): one sealed, signed message
+# per object. The API server stores bytes it can neither read nor forge.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: messages.physis.kuberoot.dev
+spec:
+  group: physis.kuberoot.dev
+  scope: Namespaced
+  names: {kind: Message, plural: messages, singular: message, shortNames: [msg]}
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    additionalPrinterColumns:
+    - {name: Kind, type: string, jsonPath: .spec.kind}
+    - {name: To, type: string, jsonPath: .spec.to, priority: 1}
+    - {name: From, type: string, jsonPath: .spec.from, priority: 1}
+    - {name: Expires, type: date, jsonPath: .spec.expires}
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            required: [to, from, kind, nonce, payload, signature, expires]
+            # A message is signed as a whole: changing it only breaks it.
+            x-kubernetes-validations:
+            - rule: self == oldSelf
+              message: messages are immutable
+            properties:
+              to: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
+              from: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
+              kind: {type: string, enum: [request, response, bundle, ack]}
+              nonce: {type: string, pattern: '^[0-9a-f]{64}$'}
+              # Sealed bytes, base64; at most identity.MaxSealedBytes.
+              payload: {type: string, format: byte, maxLength: 480000}
+              signature: {type: string, format: byte, maxLength: 100}
+              expires: {type: string, format: date-time}
+          status: {type: object, x-kubernetes-preserve-unknown-fields: true}

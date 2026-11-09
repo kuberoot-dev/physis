@@ -27,7 +27,7 @@ type agent struct {
 func startAgent(t *testing.T, d *dir, key ed25519.PrivateKey, name, zone, jur, addr string) *agent {
 	t.Helper()
 	a := &agent{key: key, store: &MemStore{}}
-	a.rec = Record{ID: Of(key), Substrate: name, Zone: zone, Jurisdiction: jur}
+	a.rec = Record{ID: Of(key), Substrate: name, Zone: zone, Jurisdiction: jur, BoxKey: BoxKeyOf(key).PublicKey()}
 	a.srv = &Server{Key: key, Zone: zone, Store: a.store, Resolver: &Resolver{Dir: d}, Logf: t.Logf}
 	if addr != "" {
 		a.listen(t, d, addr)
@@ -210,7 +210,7 @@ func TestFetchDetectsChangedObject(t *testing.T) {
 }
 
 // serveRelay runs B's relay loop as its agent would.
-func serveRelay(t *testing.T, s *Server, r Relay) {
+func serveRelay(t *testing.T, s *Server, r Mailbox) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -231,7 +231,7 @@ func serveRelay(t *testing.T, s *Server, r Relay) {
 // through the relay; the same identity checks and policy apply.
 func TestRelayFallback(t *testing.T) {
 	d := newDir()
-	relay := &MemRelay{}
+	relay := &MemMailbox{}
 	a := startAgent(t, d, newKey(t), "a", "DE", "EU", "")
 	gb := startAgent(t, d, newKey(t), "gb", "GB", "UK", "")
 	b := startAgent(t, d, newKey(t), "b", "DE", "EU", "")
@@ -262,11 +262,50 @@ func TestRelayFallback(t *testing.T) {
 	}
 }
 
+// TestRelayWhenDirectFails: B publishes a direct endpoint that does not
+// answer (a firewall, a stale address) and api-relay; A falls back to the
+// relay after its attempts on the direct endpoint.
+func TestRelayWhenDirectFails(t *testing.T) {
+	d := newDir()
+	relay := &MemMailbox{}
+	a := startAgent(t, d, newKey(t), "a", "DE", "EU", "")
+	b := startAgent(t, d, newKey(t), "b", "DE", "EU", "127.0.0.1:0")
+	dead := b.ln.Addr()
+	b.ln.Close()
+	b.ln = nil
+	b.rec.Endpoints = []v1.Endpoint{{Transport: v1.TransportHTTPS, Address: dead}, {Transport: v1.TransportRelay}}
+	d.set(b.rec)
+	data := randomBytes(t, 100<<10)
+	b.store.Put("x", &Object{Data: data})
+	serveRelay(t, b.srv, relay)
+	c := a.client(d)
+	c.Relay, c.Attempts = relay, 2
+	f, err := c.Fetch(context.Background(), b.rec.ID, "x")
+	if err != nil || !bytes.Equal(f.Data, data) || f.Via != v1.TransportRelay {
+		t.Fatalf("fallback to the relay: %v", err)
+	}
+	if len(f.Failures) == 0 {
+		t.Fatal("no failure of the direct endpoint recorded")
+	}
+}
+
+// forge makes a message that claims to come from claimed but is sealed and
+// signed with priv, as anyone who can write to the mailbox can.
+func forge(t *testing.T, priv ed25519.PrivateKey, claimed ID, kind string, to Record, n Nonce, b *body) *Message {
+	t.Helper()
+	m, err := newMessage(priv, kind, to, n, time.Now().Add(time.Minute), b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.From = claimed
+	return m
+}
+
 // TestRelayRejectsForgery: anyone can post to the mailbox, so a forged
 // answer in B's name and a forged request in A's name are both ignored.
 func TestRelayRejectsForgery(t *testing.T) {
 	d := newDir()
-	relay := &MemRelay{}
+	relay := &MemMailbox{}
 	a := startAgent(t, d, newKey(t), "a", "DE", "EU", "")
 	b := startAgent(t, d, newKey(t), "b", "DE", "EU", "")
 	b.rec.Endpoints = []v1.Endpoint{{Transport: v1.TransportRelay}}
@@ -274,41 +313,45 @@ func TestRelayRejectsForgery(t *testing.T) {
 	b.store.Put("x", &Object{Data: []byte("b's data")})
 	forger := newKey(t)
 
-	// The forger answers every request for B with its own data, signed with
-	// its own key but claiming to be B.
+	// The forger sees B's requests in the mailbox (the header is in the
+	// clear) and answers each in B's name with its own data, sealed to A
+	// with A's public box key and signed with its own key. It also answers
+	// openly as itself.
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		for ctx.Err() == nil {
-			reqs, _ := relay.Take(ctx, b.rec.ID, KindRequest, nil)
+			reqs, _ := relay.List(ctx, b.rec.ID, KindRequest, nil)
 			for _, q := range reqs {
-				ans := &Envelope{Kind: KindResponse, From: b.rec.ID, To: q.From, Name: q.Name, Nonce: q.Nonce,
-					Data: []byte("forged"), Digest: Digest([]byte("forged"))}
-				ans.Sig = sign(forger, "relay", ans.parts()...)
-				relay.Post(ctx, ans)
+				forged := &body{Name: "x", Data: []byte("forged"), Digest: Digest([]byte("forged"))}
+				relay.Post(ctx, forge(t, forger, b.rec.ID, KindResponse, a.rec, q.Nonce, forged))
+				relay.Post(ctx, forge(t, forger, Of(forger), KindResponse, a.rec, q.Nonce, forged))
 			}
 			time.Sleep(time.Millisecond)
 		}
 	}()
 	c := a.client(d)
-	c.Relay, c.RelayWait = relay, 200*time.Millisecond
+	c.Relay, c.RelayWait, c.RelayPoll = relay, 200*time.Millisecond, 5*time.Millisecond
 	if f, err := c.Fetch(context.Background(), b.rec.ID, "x"); err == nil {
 		t.Fatalf("accepted a forged answer: %q", f.Data)
 	}
 	cancel()
 	wg.Wait()
 
-	// A request in A's name signed by the forger is dropped by B.
-	req := &Envelope{Kind: KindRequest, From: a.rec.ID, To: b.rec.ID, Name: "x"}
-	req.Sig = sign(forger, "relay", req.parts()...)
-	relay.Post(context.Background(), req)
-	n, err := b.srv.ServeRelay(context.Background(), relay)
-	if err != nil || n != 0 {
-		t.Fatalf("forged request answered: %d, %v", n, err)
+	// A request in A's name signed by the forger is dropped by B, and
+	// taken out of the mailbox.
+	n, _ := NewNonce()
+	relay.Post(context.Background(), forge(t, forger, a.rec.ID, KindRequest, b.rec, n, &body{Name: "x"}))
+	got, err := b.srv.ServeRelay(context.Background(), relay)
+	if err != nil || got != 0 {
+		t.Fatalf("forged request answered: %d, %v", got, err)
 	}
-	if ans, _ := relay.Take(context.Background(), a.rec.ID, KindResponse, nil); len(ans) != 0 {
+	if ans, _ := relay.List(context.Background(), a.rec.ID, KindResponse, &n); len(ans) != 0 {
 		t.Fatal("an answer was posted for a forged request")
+	}
+	if left, _ := relay.List(context.Background(), b.rec.ID, KindRequest, &n); len(left) != 0 {
+		t.Fatal("the forged request was left in the mailbox")
 	}
 }
