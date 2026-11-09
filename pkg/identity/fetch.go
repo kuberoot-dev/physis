@@ -13,6 +13,7 @@ import (
 	"time"
 
 	v1 "github.com/kuberoot-dev/physis/api/v1alpha1"
+	"github.com/kuberoot-dev/physis/pkg/plan"
 )
 
 // Client fetches objects from identities.
@@ -35,14 +36,37 @@ type Client struct {
 	RelayWait time.Duration
 	// OnChunk, when set, is called after every chunk received directly.
 	OnChunk func(done, total int64)
+
+	// Transport selection (transport.go, choose.go). Transports are the
+	// transports this side can dial; nil means DefaultTransports(). Zone
+	// and Paths describe this side; an empty Zone is read from this
+	// identity's own substrate when it has one. Links, when set, lets a
+	// declared low-latency link between two zones count as local.
+	Transports []Transport
+	Zone       string
+	Paths      int
+	Links      func(ctx context.Context) ([]plan.Link, error)
+	// DialTimeout bounds setting up a connection on one transport
+	// (default 10 s), so a dead transport falls back quickly.
+	DialTimeout time.Duration
 }
 
 // Fetched is the result of a fetch and how it went.
 type Fetched struct {
 	Data   []byte
 	Digest string
-	// Via is the transport of the last chunk: https or api-relay.
+	// Via is the transport the last chunk actually travelled on: https
+	// (TCP), mptcp (only when the kernel negotiated Multipath TCP), quic,
+	// homa or api-relay.
 	Via string
+	// Asked is the transport the selection chose for the last chunk; it
+	// differs from Via when an mptcp connection came up as plain TCP.
+	Asked string
+	// Reason explains the choice of transport (see Choose).
+	Reason string
+	// Fallbacks lists, in order, the transports that failed and were
+	// demoted during the fetch.
+	Fallbacks []string
 	// Resolutions counts lookups of the identity; Retries counts failed
 	// attempts that were retried, and Failures says why they failed.
 	Resolutions, Retries int
@@ -72,28 +96,29 @@ func (c *Client) defaults() {
 	if c.RelayWait <= 0 {
 		c.RelayWait = 30 * time.Second
 	}
+	if c.DialTimeout <= 0 {
+		c.DialTimeout = 10 * time.Second
+	}
 }
 
 // Fetch gets a named object from an identity. It resolves the identity to
-// its current endpoints, connects to one, and checks that the peer holds
-// the identity's key before asking for anything. When the endpoint stops
-// answering or turns out to be held by someone else (the substrate moved,
-// restarted elsewhere, or the address was given to another machine), the
-// client resolves the identity again and continues from the last byte it
-// has. The result is checked against the content digest the peer
+// its current endpoints, picks the transports for this pair of substrates
+// in order of preference (Choose), connects, and checks that the peer
+// holds the identity's key before asking for anything. When the endpoint
+// stops answering or turns out to be held by someone else (the substrate
+// moved, restarted elsewhere, or the address was given to another
+// machine), the client demotes that transport, resolves the identity again
+// and continues from the last byte it has, on the next transport in the
+// order. The result is checked against the content digest the peer
 // announced at the first chunk.
 func (c *Client) Fetch(ctx context.Context, from ID, name string) (*Fetched, error) {
 	c.defaults()
-	tc, err := clientTLS(c.Key, from)
-	if err != nil {
-		return nil, err
-	}
-	tr := &http.Transport{TLSClientConfig: tc, ForceAttemptHTTP2: false, ResponseHeaderTimeout: time.Minute}
-	defer tr.CloseIdleConnections()
-	hc := &http.Client{Transport: tr}
-
 	f := &Fetched{}
+	conns := newSessions(c, from)
+	defer conns.closeAll()
 	var rec Record
+	var choice Choice
+	var err error
 	total := int64(-1)
 	for total < 0 || int64(len(f.Data)) < total {
 		var last error
@@ -107,8 +132,6 @@ func (c *Client) Fetch(ctx context.Context, from ID, name string) (*Fetched, err
 					return nil, ctx.Err()
 				case <-time.After(c.Backoff):
 				}
-				// A stale connection to the old endpoint must not be reused.
-				tr.CloseIdleConnections()
 			}
 			if attempt > 0 || f.Resolutions == 0 {
 				f.Resolutions++
@@ -116,8 +139,10 @@ func (c *Client) Fetch(ctx context.Context, from ID, name string) (*Fetched, err
 					last = err
 					continue
 				}
+				choice = c.choose(ctx, rec)
+				f.Reason = choice.Reason
 			}
-			ep, direct := rec.Endpoint(v1.TransportHTTPS)
+			cand, direct := conns.next(choice.Candidates)
 			if !direct {
 				if _, relay := rec.Endpoint(v1.TransportRelay); relay && c.Relay != nil {
 					data, err := c.viaRelay(ctx, from, name)
@@ -127,19 +152,30 @@ func (c *Client) Fetch(ctx context.Context, from ID, name string) (*Fetched, err
 					if f.Digest != "" && Digest(data) != f.Digest {
 						return nil, fmt.Errorf("identity: %s changed during the transfer", name)
 					}
-					f.Data, f.Digest, f.Via = data, Digest(data), v1.TransportRelay
+					f.Data, f.Digest, f.Via, f.Asked = data, Digest(data), v1.TransportRelay, v1.TransportRelay
 					return f, nil
 				}
 				last = fmt.Errorf("%w for %s (substrate %s)", ErrNoEndpoint, from.Short(), rec.Substrate)
 				continue
 			}
-			chunk, size, etag, err := c.chunk(ctx, hc, ep.Address, name, int64(len(f.Data)), f.Digest)
+			sess, err := conns.get(ctx, cand)
+			var chunk []byte
+			var size int64
+			var etag string
+			if err == nil {
+				chunk, size, etag, err = sess.chunk(ctx, name, int64(len(f.Data)), f.Digest)
+			}
 			if err != nil {
 				var p permanent
 				if errors.As(err, &p) {
 					return nil, p.error
 				}
-				last = err
+				// A stale connection to the old endpoint must not be
+				// reused, and the next attempt prefers another transport.
+				if conns.fail(cand, choice.Candidates) {
+					f.Fallbacks = append(f.Fallbacks, cand.Transport)
+				}
+				last = fmt.Errorf("%s %s: %w", cand.Transport, cand.Address, err)
 				continue
 			}
 			if len(chunk) == 0 && size > int64(len(f.Data)) {
@@ -149,7 +185,7 @@ func (c *Client) Fetch(ctx context.Context, from ID, name string) (*Fetched, err
 				f.Digest = etag
 			}
 			f.Data = append(f.Data, chunk...)
-			f.Via = v1.TransportHTTPS
+			f.Via, f.Asked = sess.via(), cand.Transport
 			total = size
 			ok = true
 			if c.OnChunk != nil {

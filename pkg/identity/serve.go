@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kuberoot-dev/physis/pkg/plan"
@@ -173,6 +174,8 @@ func (s *Server) Handler() http.Handler {
 type Listener struct {
 	srv *http.Server
 	ln  net.Listener
+	// Accepted connections, plain TCP and Multipath TCP (Conns).
+	tcp, mptcp atomic.Int64
 }
 
 // Addr is the address the listener is bound to.
@@ -183,18 +186,27 @@ func (l *Listener) Close() error { return l.srv.Close() }
 
 // Start serves the direct channel on addr (host:port; port 0 picks one).
 func (s *Server) Start(addr string) (*Listener, error) {
+	return s.startTCP(addr, false)
+}
+
+// startTCP listens on TCP, with Multipath TCP enabled on the socket when
+// multipath is set (StartMPTCP).
+func (s *Server) startTCP(addr string, multipath bool) (*Listener, error) {
 	cfg, err := serverTLS(s.Key)
 	if err != nil {
 		return nil, err
 	}
-	ln, err := net.Listen("tcp", addr)
+	var lc net.ListenConfig
+	lc.SetMultipathTCP(multipath)
+	ln, err := lc.Listen(context.Background(), "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
-		ErrorLog: log.New(discard{}, "", 0)}
-	go srv.Serve(tls.NewListener(ln, cfg))
-	return &Listener{srv: srv, ln: ln}, nil
+	l := &Listener{ln: ln}
+	l.srv = &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
+		ErrorLog: log.New(discard{}, "", 0), ConnState: l.count}
+	go l.srv.Serve(tls.NewListener(ln, cfg))
+	return l, nil
 }
 
 // discard silences the TLS handshake errors of peers that are refused,

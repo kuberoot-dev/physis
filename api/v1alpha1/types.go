@@ -70,6 +70,15 @@ const (
 	// TransportRelay means reachable only through small signed messages
 	// exchanged via the API server (for agents behind NAT).
 	TransportRelay = "api-relay"
+	// TransportQUIC is HTTP/3 over QUIC (UDP), TLS 1.3 keyed by the same
+	// identity; preferred between sites (package identity, transport.go).
+	TransportQUIC = "quic"
+	// TransportMPTCP is the https listener with Multipath TCP enabled; it
+	// also accepts plain TCP. Preferred when both ends have several paths.
+	TransportMPTCP = "mptcp"
+	// TransportHoma is the Homa kernel transport (Linux HomaModule) for
+	// RPC inside a data centre, with an identity-keyed handshake.
+	TransportHoma = "homa"
 )
 
 // Endpoint is one way to reach a substrate's identity.
@@ -77,6 +86,10 @@ type Endpoint struct {
 	Transport string `json:"transport"`
 	// Address is host:port for https; empty for api-relay.
 	Address string `json:"address,omitempty"`
+	// Paths is how many network paths the substrate has for this endpoint
+	// (interfaces with a routable address); more than one makes Multipath
+	// TCP worth choosing. Zero means unknown.
+	Paths int `json:"paths,omitempty"`
 }
 
 // InstanceRef names the input of a problem. Exactly one field is set.
