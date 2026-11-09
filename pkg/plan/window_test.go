@@ -199,3 +199,22 @@ func TestMoveSplitAcrossTwoWindows(t *testing.T) {
 		t.Fatalf("a move that cannot resume was split: %+v %v", d.Chosen, d.ReasonCodes)
 	}
 }
+
+// A result going back over a scheduled link waits for a window too, and
+// the deadline is for its arrival.
+func TestReturnInsideWindows(t *testing.T) {
+	// One window of 15 s: the data (10 s) arrives, but the result (10 s)
+	// does not fit after it.
+	e, r := windowEnv([]Window{{Start: at(1, 0), End: at(1, 0).Add(15 * time.Second)}})
+	r.Return = &Return{Holder: true, Bytes: 1e9}
+	d, _ := Plan(e, r)
+	if d.Chosen != nil || !slices.Contains(d.ReasonCodes, reason.NoContact) || !strings.Contains(strings.Join(d.Reasons, " "), "cannot go back") {
+		t.Fatalf("%+v %v %v", d.Chosen, d.ReasonCodes, d.Reasons)
+	}
+	// A second window at 03:00 carries the result.
+	e.Links[0].Windows = append(e.Links[0].Windows, Window{Start: at(3, 0), End: at(3, 30)})
+	d, _ = Plan(e, r)
+	if d.Chosen == nil || d.Chosen.Return == nil || len(d.Chosen.Return.Windows) != 1 || !d.Chosen.Return.Start.Equal(at(3, 0)) {
+		t.Fatalf("return: %+v %v", d.Chosen, d.Reasons)
+	}
+}
