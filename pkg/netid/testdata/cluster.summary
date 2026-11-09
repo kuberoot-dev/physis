@@ -1,0 +1,21 @@
+bindings:
+  10.244.1.2 demo/web-0 on node-a: physis:4dc7jv2nx6kt5apbhhme3oddokz2rznchwywytoju7mkaxfetpyueja ready=true
+  10.244.1.3 demo/anon on node-a: anonymous ready=true
+  10.244.2.2 demo/client-eu on node-b: physis:r4swbjzxscedq6qnzhoqk6vlqeg3drw24ii2erruudxrlnoopeu7moa ready=true
+  10.244.2.3 demo/client-uk on node-b: physis:hjz3xcbq535znxgs22p4cy2emlazdaueapsnm6u2qm54y4vachjbg5a ready=true
+  10.244.2.4 demo/forged on node-b: anonymous ready=true
+  10.244.2.5 demo/web-1 on node-b: physis:4dc7jv2nx6kt5apbhhme3oddokz2rznchwywytoju7mkaxfetpyueja ready=false
+services:
+  demo/empty:x/tcp [10.96.0.23]:81 nodePort=30081 ->
+  demo/eu-cpu/tcp [10.96.0.22]:9000 nodePort=0 -> 10.244.1.2:9000 10.244.2.2:9000
+  demo/web-id:http/tcp [10.96.0.21]:80 nodePort=30080 -> 10.244.1.2:8080
+  demo/web:http/tcp [10.96.0.20]:80 nodePort=0 -> 10.244.1.2:8080
+  kube-system/kube-dns:dns/udp [10.96.0.10]:53 nodePort=0 -> 10.244.1.3:53
+policies:
+  physis:4dc7jv2nx6kt5apbhhme3oddokz2rznchwywytoju7mkaxfetpyueja holds [10.244.1.2 10.244.2.5] admits [10.244.1.2 10.244.2.2 10.244.2.5] anonymous=false
+    refuses physis:hjz3xcbq535znxgs22p4cy2emlazdaueapsnm6u2qm54y4vachjbg5a: identity: refused by policy: physis:hjz3xcbq535z (substrate client-uk) is under jurisdiction "UK", the data allows [EU]
+tunnel peers:
+  node-b physis:4nqil5jeca3xus4ss4jb4q7fxnge7qqj4ulrfjmceeudqv6ozftyuaa key=s8IngXxcdj0QR3ONPQVwHKzrW/Fp+AFSQNlMglVsFlY= endpoint=10.0.0.12:51820 allowed=[10.244.2.0/24]
+problems:
+  pod demo/forged: identity claim refused: identity: peer did not prove the key behind the identity: workload proof of physis:4dc7jv2nx6kt for demo/default
+  netid: node node-c announces pod range 10.244.2.0/24, the control plane assigned "10.244.3.0/24"
