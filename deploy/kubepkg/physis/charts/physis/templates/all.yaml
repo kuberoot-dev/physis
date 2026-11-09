@@ -63,6 +63,20 @@ metadata: {name: physis-agent-keys, namespace: {{ $ns }}}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: physis-agent-keys}
 subjects: [{kind: ServiceAccount, name: physis-agent, namespace: {{ $ns }}}]
 ---
+# The relay's mailbox: Message objects in the agents' namespace. Whose a
+# message is, the signatures decide, not RBAC.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: physis-agent-mailbox, namespace: {{ $ns }}}
+rules:
+- {apiGroups: [physis.kuberoot.dev], resources: [messages], verbs: [create, get, list, watch, delete]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: physis-agent-mailbox, namespace: {{ $ns }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: physis-agent-mailbox}
+subjects: [{kind: ServiceAccount, name: physis-agent, namespace: {{ $ns }}}]
+---
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: physis-calibration, namespace: {{ $ns }}}

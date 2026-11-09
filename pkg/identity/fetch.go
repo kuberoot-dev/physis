@@ -19,9 +19,10 @@ import (
 type Client struct {
 	Key      ed25519.PrivateKey
 	Resolver *Resolver
-	// Relay is used when the identity has no direct endpoint; nil turns
+	// Relay is used when the identity publishes api-relay and has no
+	// direct endpoint, or its direct endpoint does not answer; nil turns
 	// the fallback off.
-	Relay Relay
+	Relay Mailbox
 	// ChunkSize is the size of one ranged request (default 1 MiB). A
 	// broken transfer loses at most one chunk.
 	ChunkSize int64
@@ -33,6 +34,9 @@ type Client struct {
 	// RelayWait bounds the wait for an answer through the relay (default
 	// 30 s).
 	RelayWait time.Duration
+	// RelayPoll is the interval between looks for the answer (default
+	// 100 ms).
+	RelayPoll time.Duration
 	// OnChunk, when set, is called after every chunk received directly.
 	OnChunk func(done, total int64)
 }
@@ -72,6 +76,28 @@ func (c *Client) defaults() {
 	if c.RelayWait <= 0 {
 		c.RelayWait = 30 * time.Second
 	}
+	if c.RelayPoll <= 0 {
+		c.RelayPoll = 100 * time.Millisecond
+	}
+}
+
+// viaRelayInto fetches the whole object through the relay into f, if the
+// identity publishes api-relay and the client has a mailbox; ok is false
+// when it does not. Bytes already received directly must be a prefix of
+// the same object.
+func (c *Client) viaRelayInto(ctx context.Context, f *Fetched, rec Record, name string) (ok bool, err error) {
+	if _, relay := rec.Endpoint(v1.TransportRelay); !relay || c.Relay == nil {
+		return false, nil
+	}
+	data, err := c.viaRelay(ctx, rec, name)
+	if err != nil {
+		return true, err
+	}
+	if f.Digest != "" && Digest(data) != f.Digest {
+		return true, fmt.Errorf("identity: %s changed during the transfer", name)
+	}
+	f.Data, f.Digest, f.Via = data, Digest(data), v1.TransportRelay
+	return true, nil
 }
 
 // Fetch gets a named object from an identity. It resolves the identity to
@@ -119,15 +145,10 @@ func (c *Client) Fetch(ctx context.Context, from ID, name string) (*Fetched, err
 			}
 			ep, direct := rec.Endpoint(v1.TransportHTTPS)
 			if !direct {
-				if _, relay := rec.Endpoint(v1.TransportRelay); relay && c.Relay != nil {
-					data, err := c.viaRelay(ctx, from, name)
+				if relayed, err := c.viaRelayInto(ctx, f, rec, name); relayed {
 					if err != nil {
 						return nil, err
 					}
-					if f.Digest != "" && Digest(data) != f.Digest {
-						return nil, fmt.Errorf("identity: %s changed during the transfer", name)
-					}
-					f.Data, f.Digest, f.Via = data, Digest(data), v1.TransportRelay
 					return f, nil
 				}
 				last = fmt.Errorf("%w for %s (substrate %s)", ErrNoEndpoint, from.Short(), rec.Substrate)
@@ -157,6 +178,15 @@ func (c *Client) Fetch(ctx context.Context, from ID, name string) (*Fetched, err
 			}
 		}
 		if !ok {
+			// The direct endpoint did not answer: an identity that also
+			// publishes api-relay is asked through the mailbox.
+			f.Failures = append(f.Failures, last)
+			if relayed, err := c.viaRelayInto(ctx, f, rec, name); relayed {
+				if err != nil {
+					return nil, err
+				}
+				return f, nil
+			}
 			return nil, fmt.Errorf("identity: fetch %s from %s: %w", name, from.Short(), last)
 		}
 	}
