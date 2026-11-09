@@ -197,6 +197,13 @@ type Server struct {
 	Links func(ctx context.Context) ([]plan.Link, error)
 	// Logf, when set, records every decision.
 	Logf func(format string, args ...any)
+	// AnswerLocate makes the direct channel answer location challenges
+	// (locate.go), so that anchors can attest this substrate's zone.
+	AnswerLocate bool
+	// Attested, when set, must accept the receiver too: it requires the
+	// receiver's declared zone to be attested (package locate), so data is
+	// sent only where delay measurements put the receiver.
+	Attested func(ctx context.Context, to Record) error
 }
 
 func (s *Server) logf(format string, args ...any) {
@@ -231,6 +238,11 @@ func (s *Server) authorize(ctx context.Context, peer ID, name string) (*Object, 
 	if err := AllowSend(o.Jurisdictions, links, Record{ID: Of(s.Key), Zone: s.Zone}, to); err != nil {
 		return nil, to, http.StatusForbidden, err
 	}
+	if s.Attested != nil {
+		if err := s.Attested(ctx, to); err != nil {
+			return nil, to, http.StatusForbidden, fmt.Errorf("%w: %v", ErrRefused, err)
+		}
+	}
 	return o, to, http.StatusOK, nil
 }
 
@@ -239,6 +251,9 @@ func (s *Server) authorize(ctx context.Context, peer ID, name string) (*Object, 
 // the ETag is the content digest, so a resumed range is from the same bytes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	if s.AnswerLocate {
+		mux.HandleFunc("POST "+locatePath, s.answerLocate)
+	}
 	mux.HandleFunc("GET "+objectPath+"{name}", func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
 			http.Error(w, "an identity is required", http.StatusUnauthorized)
