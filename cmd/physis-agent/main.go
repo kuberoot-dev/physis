@@ -86,6 +86,7 @@ type agent struct {
 	priv ed25519.PrivateKey
 	// fetchBackoff is the pause between attempts of a move (0: default).
 	fetchBackoff time.Duration
+	agentIdentities
 }
 
 // pending is a finished run whose report has not reached the API server.
@@ -140,6 +141,7 @@ func main() {
 		}
 		a.signer = receipt.NewSigner(priv, seq, head)
 		a.priv = priv
+		a.startPrekeys(priv)
 		if *fetchAddr != "" {
 			if err := a.fetchOnce(ctx, priv); err != nil {
 				log.Fatal(err)
@@ -303,7 +305,7 @@ func (a *agent) heartbeat(ctx context.Context) {
 	seq, head := a.signer.Head()
 	s := &kube.Substrate{Spec: v1.SubstrateSpec{Physics: *physics, Zone: *zone, Operator: *operator, Jurisdiction: *jurisdiction, Emulated: a.model.Emulated, Slots: *slots, Model: params(a.model)},
 		Status: v1.SubstrateStatus{Agent: hostname(), Heartbeat: time.Now().UTC(), PublicKey: a.signer.PublicKey(), ChainSeq: seq, ChainHead: head, Running: len(a.sem), Endpoints: a.endpoints,
-			BoxKey: a.boxKey, BoxKeySignature: a.boxKeySig}}
+			BoxKey: a.boxKey, BoxKeySignature: a.boxKeySig, Prekeys: a.publishedPrekeys()}}
 	s.Meta.Name = *name
 	if cur, err := a.c.GetSubstrate(ctx, *name); err == nil {
 		s.Meta = cur.Meta

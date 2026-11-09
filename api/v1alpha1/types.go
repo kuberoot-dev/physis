@@ -67,6 +67,26 @@ type SubstrateStatus struct {
 	// verify and nothing is sealed to it.
 	BoxKey          string `json:"boxKey,omitempty"`
 	BoxKeySignature string `json:"boxKeySignature,omitempty"`
+	// Prekeys are short-lived X25519 keys signed by the identity key,
+	// published when the agent runs with -prekeys. A sender mixes the
+	// freshest one into the sealing of a relayed message, and the agent
+	// erases its private part when it expires, so a message sealed to it
+	// cannot be opened afterwards even with the identity key (forward
+	// secrecy, package identity).
+	Prekeys []Prekey `json:"prekeys,omitempty"`
+}
+
+// Prekey is one published signed prekey.
+type Prekey struct {
+	// ID is the first 8 bytes of the SHA-256 of Key, hex.
+	ID string `json:"id"`
+	// Key is the X25519 public key, hex.
+	Key string `json:"key"`
+	// Expires is when the agent erases the private part; a sender uses a
+	// prekey only for a message that expires before it.
+	Expires time.Time `json:"expires"`
+	// Signature (hex) is the identity key's over ID, Key and Expires.
+	Signature string `json:"signature"`
 }
 
 // Transports of an endpoint.
@@ -270,7 +290,10 @@ type MessageSpec struct {
 	Kind string `json:"kind"`
 	// Nonce (hex) ties a response to its request, and the parts of a
 	// bundle to each other and to their acknowledgement.
-	Nonce     string    `json:"nonce"`
+	Nonce string `json:"nonce"`
+	// Prekey (hex) names the recipient's signed prekey the payload was
+	// also sealed to; empty when it was sealed to the box key alone.
+	Prekey    string    `json:"prekey,omitempty"`
 	Payload   []byte    `json:"payload"`
 	Signature []byte    `json:"signature"`
 	Expires   time.Time `json:"expires"`

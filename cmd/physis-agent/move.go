@@ -101,7 +101,8 @@ func (a *agent) obtainData(ctx context.Context, p *kube.Problem) ([]byte, *recei
 	}
 	// A holder that publishes api-relay is fetched through the mailbox when
 	// it has no direct endpoint or that endpoint does not answer.
-	c := &identity.Client{Key: a.priv, Resolver: &identity.Resolver{Dir: a.directory()}, Relay: a.mailbox(), Backoff: a.fetchBackoff}
+	c := &identity.Client{Key: a.priv, Resolver: &identity.Resolver{Dir: a.directory()}, Relay: a.mailbox(), Backoff: a.fetchBackoff,
+		Prekeys: a.prekeys, Peers: a.peers}
 	started := time.Now().UTC()
 	f, err := c.FetchDigest(ctx, from, d.Digest)
 	secs := time.Since(started).Seconds()

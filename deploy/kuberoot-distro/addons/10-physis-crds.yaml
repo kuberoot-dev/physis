@@ -250,6 +250,8 @@ spec:
               from: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
               kind: {type: string, enum: [request, response, bundle, ack]}
               nonce: {type: string, pattern: '^[0-9a-f]{64}$'}
+              # The recipient's signed prekey mixed into the sealing (forward secrecy).
+              prekey: {type: string, pattern: '^[0-9a-f]{16}$'}
               # Sealed bytes, base64; at most identity.MaxSealedBytes.
               payload: {type: string, format: byte, maxLength: 480000}
               signature: {type: string, format: byte, maxLength: 100}

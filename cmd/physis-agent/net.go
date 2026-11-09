@@ -199,7 +199,7 @@ func (a *agent) fetchOnce(ctx context.Context, priv ed25519.PrivateKey) error {
 	if err != nil {
 		return err
 	}
-	c := &identity.Client{Key: priv, Resolver: &identity.Resolver{Dir: a.directory()}, Relay: a.mailbox()}
+	c := &identity.Client{Key: priv, Resolver: &identity.Resolver{Dir: a.directory()}, Relay: a.mailbox(), Prekeys: a.prekeys, Peers: a.peers}
 	f, err := c.Fetch(ctx, from, name)
 	if err != nil {
 		return err
@@ -230,5 +230,5 @@ func splitList(s string) []string {
 // served by name and by content digest alike.
 func (a *agent) identityServer(priv ed25519.PrivateKey, zone string, store identity.Store) *identity.Server {
 	return &identity.Server{Key: priv, Zone: zone, Resolver: &identity.Resolver{Dir: a.directory()},
-		Store: store, Links: a.c.ListLinks, Logf: log.Printf}
+		Store: store, Links: a.c.ListLinks, Logf: log.Printf, Prekeys: a.prekeys, Peers: a.peers}
 }

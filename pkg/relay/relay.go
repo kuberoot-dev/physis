@@ -58,8 +58,15 @@ func Encode(ns string, m *identity.Message) *Message {
 		Meta: metav1.ObjectMeta{Name: m.Name(), Namespace: ns,
 			Labels: map[string]string{LabelTo: toLabel(m.To), LabelKind: m.Kind}},
 		Spec: v1.MessageSpec{To: m.To.String(), From: m.From.String(), Kind: m.Kind, Nonce: string(nonce),
-			Payload: m.Sealed, Signature: m.Sig, Expires: m.Expires.UTC()},
+			Prekey: prekeyText(m.Prekey), Payload: m.Sealed, Signature: m.Sig, Expires: m.Expires.UTC()},
 	}
+}
+
+func prekeyText(p identity.PrekeyID) string {
+	if p.IsZero() {
+		return ""
+	}
+	return p.String()
 }
 
 // Decode reads a message from its object. It checks the form, not the
@@ -74,6 +81,9 @@ func Decode(o *Message) (*identity.Message, error) {
 		return nil, err
 	}
 	if err := m.Nonce.UnmarshalText([]byte(o.Spec.Nonce)); err != nil {
+		return nil, err
+	}
+	if m.Prekey, err = identity.ParsePrekeyID(o.Spec.Prekey); err != nil {
 		return nil, err
 	}
 	return m, nil
