@@ -1,18 +1,30 @@
-// Command transport-bench compares the identity transports on one host:
-// it starts a serving identity on every transport available here, fetches
-// one object over each of them a few times, and prints the time and the
-// rate. Run it through hack/transport-bench.sh, which can add latency and
-// loss on the loopback interface with tc netem on Linux.
+// Command transport-bench compares the identity transports: it serves one
+// object on every transport available on the host and fetches it over each
+// of them a few times, printing the time, the rate and the transport the
+// data actually travelled on.
+//
+//	transport-bench                       server and client in one process, loopback
+//	transport-bench -serve -host 10.0.0.1 server only, on fixed ports
+//	transport-bench -peer 10.0.0.1        client only, against that server
+//
+// Both sides derive their keys from -seed, so they know each other's
+// identity without exchanging anything; the server's endpoints are on fixed
+// ports: -port for TCP and QUIC (UDP), -port+1 for MPTCP, -port+2 for Homa.
+// Run it through hack/transport-bench.sh, which can add latency and loss
+// with tc netem on Linux.
 package main
 
 import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"os"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -22,22 +34,32 @@ import (
 )
 
 var (
-	host   = flag.String("host", "127.0.0.1", "address to serve on (the interface netem shapes)")
-	size   = flag.Int("size", 32<<20, "object size in bytes")
+	host   = flag.String("host", "127.0.0.1", "address to serve on")
+	peer   = flag.String("peer", "", "fetch from the server at this host (client only)")
+	serve  = flag.Bool("serve", false, "serve only, until killed")
+	port   = flag.Int("port", 0, "first port of the server (0: any, single-process mode only)")
+	seed   = flag.String("seed", "physis-transport-bench", "seed both sides derive their keys from")
+	size   = flag.Int("size", 32<<20, "object size in bytes (server)")
 	chunk  = flag.Int64("chunk", 1<<20, "chunk size in bytes")
 	rounds = flag.Int("rounds", 3, "fetches per transport")
 	only   = flag.String("transports", "https,mptcp,quic,homa", "transports to measure")
 )
 
+func key(role string) ed25519.PrivateKey {
+	s := sha256.Sum256([]byte(*seed + "/" + role))
+	return ed25519.NewKeyFromSeed(s[:])
+}
+
+func at(h string, offset int) string {
+	if *port == 0 {
+		return net.JoinHostPort(h, "0")
+	}
+	return net.JoinHostPort(h, strconv.Itoa(*port+offset))
+}
+
 func main() {
 	flag.Parse()
-	_, serverKey, _ := ed25519.GenerateKey(rand.Reader)
-	_, clientKey, _ := ed25519.GenerateKey(rand.Reader)
-	data := make([]byte, *size)
-	rand.Read(data)
-	store := &identity.MemStore{}
-	store.Put("bench", &identity.Object{Data: data})
-
+	serverKey, clientKey := key("server"), key("client")
 	var endpoints []v1.Endpoint
 	dir := identity.DirectoryFunc(func(context.Context) ([]identity.Record, error) {
 		return []identity.Record{
@@ -45,26 +67,65 @@ func main() {
 			{ID: identity.Of(clientKey), Substrate: "client", Zone: "bench", Jurisdiction: "XX"},
 		}, nil
 	})
-	srv := &identity.Server{Key: serverKey, Zone: "bench", Store: store, Resolver: &identity.Resolver{Dir: dir}}
-	addr := *host + ":0"
 
-	tcp, err := srv.Start(addr)
-	must(err)
-	endpoints = append(endpoints, v1.Endpoint{Transport: v1.TransportHTTPS, Address: tcp.Addr()})
-	if mp, err := srv.StartMPTCP(addr); err == nil {
-		endpoints = append(endpoints, v1.Endpoint{Transport: v1.TransportMPTCP, Address: mp.Addr(), Paths: 2})
+	if *peer == "" {
+		endpoints = startServer(serverKey, dir)
+		if *serve {
+			for _, e := range endpoints {
+				log.Printf("serving %s on %s", e.Transport, e.Address)
+			}
+			select {}
+		}
+	} else {
+		if *port == 0 {
+			log.Fatal("-peer needs -port")
+		}
+		endpoints = []v1.Endpoint{
+			{Transport: v1.TransportHTTPS, Address: at(*peer, 0)},
+			{Transport: v1.TransportQUIC, Address: at(*peer, 0)},
+			{Transport: v1.TransportMPTCP, Address: at(*peer, 1), Paths: 2},
+			{Transport: v1.TransportHoma, Address: at(*peer, 2)},
+		}
 	}
-	if q, err := srv.StartQUIC(addr); err == nil {
-		endpoints = append(endpoints, v1.Endpoint{Transport: v1.TransportQUIC, Address: q.Addr()})
+	measure(clientKey, serverKey, dir)
+}
+
+func startServer(serverKey ed25519.PrivateKey, dir identity.Directory) []v1.Endpoint {
+	data := make([]byte, *size)
+	rand.Read(data)
+	store := &identity.MemStore{}
+	store.Put("bench", &identity.Object{Data: data})
+	srv := &identity.Server{Key: serverKey, Zone: "bench", Store: store, Resolver: &identity.Resolver{Dir: dir}}
+	tcp, err := srv.Start(at(*host, 0))
+	if err != nil {
+		log.Fatal(err)
+	}
+	eps := []v1.Endpoint{{Transport: v1.TransportHTTPS, Address: tcp.Addr()}}
+	if mp, err := srv.StartMPTCP(at(*host, 1)); err == nil {
+		eps = append(eps, v1.Endpoint{Transport: v1.TransportMPTCP, Address: mp.Addr(), Paths: 2})
+	} else {
+		log.Printf("mptcp: %v", err)
+	}
+	// QUIC on the UDP port of the same number as TCP.
+	_, tport, _ := net.SplitHostPort(tcp.Addr())
+	if q, err := srv.StartQUIC(net.JoinHostPort(*host, tport)); err == nil {
+		eps = append(eps, v1.Endpoint{Transport: v1.TransportQUIC, Address: q.Addr()})
 	} else {
 		log.Printf("quic: %v", err)
 	}
-	if h, err := srv.StartHoma(addr); err == nil {
-		endpoints = append(endpoints, v1.Endpoint{Transport: v1.TransportHoma, Address: h.Addr()})
+	homaAt := at(*host, 2)
+	if *port == 0 {
+		homaAt = net.JoinHostPort(*host, "4711") // Homa servers take ports below 32768
+	}
+	if h, err := srv.StartHoma(homaAt); err == nil {
+		eps = append(eps, v1.Endpoint{Transport: v1.TransportHoma, Address: h.Addr()})
 	} else {
 		log.Print(err)
 	}
+	return eps
+}
 
+func measure(clientKey, serverKey ed25519.PrivateKey, dir identity.Directory) {
 	transports := map[string]identity.Transport{}
 	for _, t := range identity.DefaultTransports() {
 		transports[t.Name()] = t
@@ -105,9 +166,3 @@ func main() {
 type forced struct{ identity.Transport }
 
 func (forced) Available() error { return nil }
-
-func must(err error) {
-	if err != nil {
-		log.Fatal(err)
-	}
-}

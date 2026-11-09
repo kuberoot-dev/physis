@@ -57,7 +57,10 @@ func TestHomaLoopback(t *testing.T) {
 	data := randomBytes(t, 3<<20)
 	b.store.Put("x", &Object{Data: data})
 	f, err := a.client(d).Fetch(context.Background(), b.rec.ID, "x")
-	if err != nil || !bytes.Equal(f.Data, data) || f.Via != v1.TransportHoma {
-		t.Fatalf("%v %+v", err, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(f.Data, data) || f.Via != v1.TransportHoma {
+		t.Fatalf("err %v; via %s; reason %s; fallbacks %v; failures %v", err, f.Via, f.Reason, f.Fallbacks, f.Failures)
 	}
 }

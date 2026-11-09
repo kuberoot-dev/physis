@@ -40,14 +40,15 @@ import (
 // protocol exists, and the transport is skipped when it does not.
 
 const (
-	ipprotoHoma    = 146 // IPPROTO_HOMA
-	soHomaRcvbuf   = 10  // SO_HOMA_RCVBUF
-	soHomaServer   = 11  // SO_HOMA_SERVER
-	homaBpageShift = 16
-	homaBpageSize  = 1 << homaBpageShift
-	homaMaxMessage = 1000000 // HOMA_MAX_MESSAGE_LENGTH
-	homaMaxBpages  = (homaMaxMessage + homaBpageSize - 1) >> homaBpageShift
-	homaRegion     = 64 * homaBpageSize
+	ipprotoHoma        = 146  // IPPROTO_HOMA
+	soHomaRcvbuf       = 10   // SO_HOMA_RCVBUF
+	soHomaServer       = 11   // SO_HOMA_SERVER
+	homaSendmsgPrivate = 0x01 // HOMA_SENDMSG_PRIVATE
+	homaBpageShift     = 16
+	homaBpageSize      = 1 << homaBpageShift
+	homaMaxMessage     = 1000000 // HOMA_MAX_MESSAGE_LENGTH
+	homaMaxBpages      = (homaMaxMessage + homaBpageSize - 1) >> homaBpageShift
+	homaRegion         = 64 * homaBpageSize
 	// struct homa_sendmsg_args { __u64 id; __u64 completion_cookie;
 	// __u32 flags; __u32 reserved; }
 	homaSendArgsLen = 24
@@ -124,6 +125,11 @@ func (h *homaSock) send(to unix.Sockaddr, id uint64, msg []byte) (uint64, error)
 	}
 	args := make([]byte, homaSendArgsLen)
 	binary.NativeEndian.PutUint64(args, id)
+	if id == 0 {
+		// A private RPC: its response is awaited by id (recv) instead of
+		// going to the socket's shared queue.
+		binary.NativeEndian.PutUint32(args[16:], homaSendmsgPrivate)
+	}
 	// Homa reads its arguments from msg_control in user memory and writes
 	// the new RPC id back there. That only works with msg_controllen 0: a
 	// non-zero length makes the kernel copy the control buffer into kernel
@@ -313,9 +319,14 @@ func listenHoma(addr string) (rpcListener, error) {
 		h.Close()
 		return nil, fmt.Errorf("homa: SO_HOMA_SERVER: %w", err)
 	}
+	// Homa's getsockname reports the port but not the bound address, so
+	// the host is the one asked for.
 	local := addr
 	if got, err := unix.Getsockname(h.fd); err == nil {
-		local = sockaddrString(got)
+		if _, port, err := net.SplitHostPort(sockaddrString(got)); err == nil {
+			host, _, _ := net.SplitHostPort(addr)
+			local = net.JoinHostPort(host, port)
+		}
 	}
 	return &homaListener{h: h, addr: local}, nil
 }
