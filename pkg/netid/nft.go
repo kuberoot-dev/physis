@@ -88,7 +88,7 @@ func (r Ruleset) Render() string {
 	// pod's interface or the tunnel is forged.
 	b.WriteString("\tchain sources {\n\t\ttype filter hook prerouting priority raw; policy accept;\n")
 	fmt.Fprintf(&b, "\t\tiifname \"%s*\" jump pod-sources\n", HostVethPrefix)
-	fmt.Fprintf(&b, "\t\tip saddr %s iifname != { \"%s\", \"lo\" } drop%s\n", cluster, TunnelDevice, comment("pod-range source from outside the tunnel"))
+	fmt.Fprintf(&b, "\t\tip saddr %s iifname != { \"%s\", \"lo\" } counter drop%s\n", cluster, TunnelDevice, comment("pod-range source from outside the tunnel"))
 	b.WriteString("\t}\n\n")
 	b.WriteString("\tchain pod-sources {\n")
 	for _, p := range r.LocalPods {
@@ -97,7 +97,7 @@ func (r Ruleset) Render() string {
 		}
 		fmt.Fprintf(&b, "\t\tiifname \"%s\" ip saddr %s accept%s\n", p.HostVeth, p.IP, comment(p.Namespace+"/"+p.Pod))
 	}
-	b.WriteString("\t\tdrop\n\t}\n\n")
+	b.WriteString("\t\tcounter drop\n\t}\n\n")
 
 	// Services: DNAT of ClusterIPs and NodePorts, before routing.
 	b.WriteString("\tchain nat-prerouting {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n\t\tjump services\n\t}\n\n")
@@ -194,9 +194,9 @@ func (r Ruleset) Render() string {
 			fmt.Fprintf(&b, "\n\tchain %s {\n", idName(dir.chain, s.Identity))
 			fmt.Fprintf(&b, "\t\tip %s @%s return\n", dir.peer, peers)
 			if s.Anonymous {
-				fmt.Fprintf(&b, "\t\tip %s @bound drop%s\n", dir.peer, comment("identity not admitted"))
+				fmt.Fprintf(&b, "\t\tip %s @bound counter drop%s\n", dir.peer, comment("identity not admitted"))
 			} else {
-				fmt.Fprintf(&b, "\t\tdrop%s\n", comment("identity not admitted, anonymous peers refused"))
+				fmt.Fprintf(&b, "\t\tcounter drop%s\n", comment("identity not admitted, anonymous peers refused"))
 			}
 			b.WriteString("\t}\n")
 		}
