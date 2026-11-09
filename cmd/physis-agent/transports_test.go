@@ -12,7 +12,7 @@ import (
 func TestExtraTransports(t *testing.T) {
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	srv := &identity.Server{Key: priv, Store: &identity.MemStore{}}
-	*listen = "127.0.0.1:0"
+	*listen = "127.0.0.1:7473" // Homa servers need a port below 32768
 	t.Cleanup(func() { *listen = "" })
 	if _, err := startIdentity(srv, []string{"carrier-pigeon"}); err == nil {
 		t.Fatal("unknown transport accepted")

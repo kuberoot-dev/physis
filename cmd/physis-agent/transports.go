@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"slices"
+	"strconv"
 
 	v1 "github.com/kuberoot-dev/physis/api/v1alpha1"
 	"github.com/kuberoot-dev/physis/pkg/identity"
@@ -84,6 +85,10 @@ func extraEndpoints(srv *identity.Server, ln *identity.Listener, extra []string,
 			log.Printf("identity: quic on udp %s", ql.Addr())
 			out = append(out, v1.Endpoint{Transport: v1.TransportQUIC, Address: addr})
 		case v1.TransportHoma:
+			if n, _ := strconv.Atoi(port); n >= 32768 {
+				log.Printf("identity: homa needs a server port below 32768, %s is not; not published", port)
+				continue
+			}
 			hl, err := srv.StartHoma(bind)
 			if err != nil {
 				log.Printf("identity: homa on %s: %v; not published", bind, err)
