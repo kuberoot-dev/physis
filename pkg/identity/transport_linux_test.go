@@ -38,8 +38,8 @@ func TestMPTCPNegotiated(t *testing.T) {
 }
 
 // TestHomaLoopback runs a transfer over the real Homa socket binding when
-// the kernel has Homa loaded. It has not been run: no such kernel was at
-// hand when it was written.
+// the kernel has Homa loaded (run on Linux 6.17 with HomaModule 5cb0ec2,
+// results/transport-lnx.txt); elsewhere it is skipped.
 func TestHomaLoopback(t *testing.T) {
 	if err := HomaAvailable(); err != nil {
 		t.Skip(err)

@@ -35,9 +35,9 @@ import (
 // them back on its next recvmsg.
 //
 // Older HomaModule versions laid out homa_recvmsg_args with a flags field
-// and are not supported. None of this has been run against a kernel with
-// Homa loaded: it compiles for Linux, detects at run time whether the
-// protocol exists, and the transport is skipped when it does not.
+// and are not supported. Run against HomaModule main (commit 5cb0ec2) on
+// Linux 6.17.0; where the protocol does not exist the transport is
+// detected as unavailable and skipped.
 
 const (
 	ipprotoHoma        = 146  // IPPROTO_HOMA

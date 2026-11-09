@@ -21,8 +21,10 @@ import (
 // rpc.go on top of it: a handshake signed by both identity keys and an
 // ephemeral X25519 exchange, then one sealed request and one sealed
 // response per chunk. The handshake and the sealing are tested over an
-// in-memory carrier; the Homa socket binding is compiled for Linux and has
-// not been run against a kernel with Homa loaded.
+// in-memory carrier, adversarial cases included. The socket binding has
+// been run against HomaModule (commit 5cb0ec2) on Linux 6.17: on loopback,
+// through a veth pair, and between two VMs with Homa's TCP hijacking
+// (results/transport-lnx.txt).
 
 // ErrHomaUnavailable is returned when this host cannot open Homa sockets.
 var ErrHomaUnavailable = errors.New("homa: not available")
