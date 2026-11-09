@@ -1,0 +1,133 @@
+# Optional, for agents that run under ServiceAccounts of their own
+# (physis-agent-<substrate>): the API server, not only the signatures,
+# decides whose a relay message is (docs/network.md, "The mailbox policy").
+#
+# RBAC cannot say "delete only your own messages": a Role names resources
+# and verbs, not owners. These ValidatingAdmissionPolicies (CEL,
+# admissionregistration.k8s.io/v1, Kubernetes 1.30+) add the owner:
+#
+#   physis-substrate-owner  a ServiceAccount physis-agent-<s> may create,
+#                           update or delete only the Substrate <s> (and its
+#                           status), so only it can publish <s>'s key;
+#   physis-mailbox          for the ServiceAccounts of the mailbox namespace,
+#                           a Message may be created only with spec.from the
+#                           requester's own identity and its recipient label
+#                           matching spec.to, never updated, and deleted only
+#                           by its recipient or by the sweeper (the
+#                           scheduler, physis-scheduler -sweep-messages).
+#
+# The mailbox policy reads the mapping of identities to ServiceAccount users
+# from the ConfigMap physis-mailbox-identities, which the scheduler writes
+# from the Substrates (physis-scheduler -mailbox-identities); the agents
+# cannot write it. Until the scheduler has written it, agents cannot post.
+#
+# CEL in admission has no clock, so the policy cannot check that a message
+# the sweeper deletes has expired; the sweeper is trusted to delete only
+# expired messages (relay.Mailbox.Sweep), as a ServiceAccount allowed to
+# delete would have to be trusted under any policy.
+#
+# Apply after rbac.yaml; agents' Deployments must use serviceAccountName
+# physis-agent-<substrate>, each with the bindings of physis-agent (the
+# chart does this with mailboxPolicy.enabled=true).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: physis-substrate-owner}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [physis.kuberoot.dev]
+      apiVersions: ["*"]
+      operations: [CREATE, UPDATE, DELETE]
+      resources: [substrates, substrates/status]
+  matchConditions:
+  - name: per-agent-service-account
+    expression: "request.userInfo.username.startsWith('system:serviceaccount:physis-system:physis-agent-')"
+  validations:
+  - expression: "request.userInfo.username == 'system:serviceaccount:physis-system:physis-agent-' + request.name"
+    messageExpression: "'ServiceAccount ' + request.userInfo.username + ' may write only its own Substrate, not ' + request.name"
+    reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: physis-substrate-owner}
+spec:
+  policyName: physis-substrate-owner
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: physis-mailbox}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [physis.kuberoot.dev]
+      apiVersions: ["*"]
+      operations: [CREATE, UPDATE, DELETE]
+      resources: [messages]
+  # People and controllers outside the namespace (administrators) are not
+  # held to it; every ServiceAccount of the mailbox's namespace is.
+  matchConditions:
+  - name: service-accounts-of-the-namespace
+    expression: "request.userInfo.username.startsWith('system:serviceaccount:' + request.namespace + ':')"
+  variables:
+  - name: user
+    expression: "request.userInfo.username"
+  - name: sweeper
+    expression: "request.userInfo.username == 'system:serviceaccount:' + request.namespace + ':physis-scheduler'"
+  # The address without "physis:" is the key of the mapping.
+  - name: from
+    expression: "request.operation == 'CREATE' ? object.spec.from.substring(7) : ''"
+  - name: to
+    expression: "request.operation == 'CREATE' ? object.spec.to.substring(7) : (request.operation == 'DELETE' ? oldObject.spec.to.substring(7) : '')"
+  validations:
+  - expression: "request.operation != 'CREATE' || (has(params.data) && variables.from in params.data && params.data[variables.from] == variables.user)"
+    messageExpression: "'a message may be sent only from its own identity: ' + variables.user + ' is not ' + object.spec.from"
+    reason: Forbidden
+  - expression: "request.operation != 'CREATE' || (has(object.metadata.labels) && 'physis.kuberoot.dev/to' in object.metadata.labels && object.metadata.labels['physis.kuberoot.dev/to'] == variables.to)"
+    message: "the label physis.kuberoot.dev/to must name spec.to"
+    reason: Invalid
+  - expression: "request.operation != 'UPDATE'"
+    message: "messages are immutable, their labels too"
+    reason: Forbidden
+  - expression: "request.operation != 'DELETE' || variables.sweeper || (has(params.data) && variables.to in params.data && params.data[variables.to] == variables.user)"
+    messageExpression: "'only the recipient of a message or the sweeper may delete it: ' + variables.user + ' is not ' + oldObject.spec.to"
+    reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: physis-mailbox}
+spec:
+  policyName: physis-mailbox
+  validationActions: [Deny]
+  paramRef:
+    name: physis-mailbox-identities
+    namespace: physis-system
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: physis-system}
+---
+# The scheduler writes the mapping and sweeps expired messages.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: physis-scheduler-mailbox, namespace: physis-system}
+rules:
+- apiGroups: [physis.kuberoot.dev]
+  resources: [messages]
+  verbs: [list, delete]
+- apiGroups: [""]
+  resources: [configmaps]
+  resourceNames: [physis-mailbox-identities]
+  verbs: [get, update]
+- apiGroups: [""]
+  resources: [configmaps]
+  verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: physis-scheduler-mailbox, namespace: physis-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: physis-scheduler-mailbox}
+subjects: [{kind: ServiceAccount, name: physis-scheduler, namespace: physis-system}]

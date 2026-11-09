@@ -7,6 +7,7 @@ package mandate
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -44,8 +45,63 @@ type Mandate struct {
 	// ApproveAbove: with Augmented autonomy, plans predicted to cost more
 	// joules than this wait for approval.
 	ApproveAbove float64 `json:"approveAboveJoules,omitempty"`
-	Key          string  `json:"key"`
-	Signature    string  `json:"signature,omitempty"`
+	// Delegates are the agents' keys the person lets submit work under this
+	// mandate. They are part of what the person signs, so the chain from a
+	// person's key to the work is: principal key, mandate, delegate key,
+	// signed problem (package submit).
+	Delegates []Delegate `json:"delegates,omitempty"`
+	Key       string     `json:"key"`
+	Signature string     `json:"signature,omitempty"`
+}
+
+// Delegate is one agent's key a mandate delegates to.
+type Delegate struct {
+	// Identity is the key's address, physis:<base32> (package identity).
+	Identity string `json:"identity"`
+	// Name is for people: which agent this is.
+	Name string `json:"name,omitempty"`
+	// NotAfter, when set, ends the delegation before the mandate ends.
+	NotAfter *time.Time `json:"notAfter,omitempty"`
+}
+
+// ID is the mandate's own identity: the content address of the signed
+// mandate, "mandate:sha256:<hex>". Changing any field, or the signature,
+// changes it, so work signed under one version of a mandate does not pass
+// under another.
+func (m *Mandate) ID() string {
+	h := sha256.Sum256(append(m.body(), []byte(m.Signature)...))
+	return "mandate:sha256:" + hex.EncodeToString(h[:])
+}
+
+// PrincipalKey is the person's public key the mandate is signed with.
+func (m *Mandate) PrincipalKey() (ed25519.PublicKey, error) {
+	pub, err := hex.DecodeString(m.Key)
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return nil, errors.New("malformed key")
+	}
+	return pub, nil
+}
+
+// Delegated reports whether the mandate lets the key pub act at now: the
+// person's own key always may; a delegate's key may while the mandate and
+// its delegation are valid.
+func (m *Mandate) Delegated(pub ed25519.PublicKey, address string, now time.Time) (bool, string) {
+	if now.Before(m.NotBefore) || now.After(m.NotAfter) {
+		return false, "mandate not valid at this time"
+	}
+	if pk, err := m.PrincipalKey(); err == nil && pk.Equal(pub) {
+		return true, ""
+	}
+	for _, d := range m.Delegates {
+		if d.Identity != address {
+			continue
+		}
+		if d.NotAfter != nil && now.After(*d.NotAfter) {
+			return false, fmt.Sprintf("the delegation to %s ended at %s", address, d.NotAfter.Format(time.RFC3339))
+		}
+		return true, ""
+	}
+	return false, fmt.Sprintf("the mandate does not delegate to %s", address)
 }
 
 func (m *Mandate) body() []byte {

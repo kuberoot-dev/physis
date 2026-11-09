@@ -24,6 +24,15 @@ type Receipt struct {
 	Problem   string `json:"problem"`   // namespace/name
 	Requester string `json:"requester"` // identity that created the problem
 	Mandate   string `json:"mandate,omitempty"`
+	// Workload is the identity of the signed problem (package submit),
+	// Submitter the address of the key that signed it, MandateID the
+	// identity of the mandate it was signed under and SubmissionSignature
+	// the signature itself: with them a receipt shows, checkably and
+	// offline, which identity asked for the result. Empty for unsigned work.
+	Workload            string `json:"workload,omitempty"`
+	Submitter           string `json:"submitter,omitempty"`
+	MandateID           string `json:"mandateID,omitempty"`
+	SubmissionSignature string `json:"submissionSignature,omitempty"`
 	// What was computed.
 	InstanceDigest string `json:"instanceDigest"`
 	Algorithm      string `json:"algorithm"`

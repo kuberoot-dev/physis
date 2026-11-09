@@ -98,6 +98,7 @@ func main() {
 		}
 	}()
 	ctx := context.Background()
+	go s.runMailbox(ctx)
 	// The level's Lease is renewed on its own clock: a reconcile pass on a
 	// busy or CPU-limited scheduler can outlast the staleness window, and the
 	// other levels would take it for gone.
@@ -320,6 +321,9 @@ func (s *scheduler) plan(ctx context.Context, p *kube.Problem, subs []*kube.Subs
 			s.reject(ctx, p, "no valid mandate: "+err.Error(), nil, []string{reason.MandateInvalid})
 			return
 		}
+	}
+	if !s.checkSubmission(ctx, p, m, now) {
+		return
 	}
 	shape, err := instances.Shape(p.Spec.Class, p.Spec.Instance)
 	if err != nil {

@@ -93,7 +93,7 @@ func (s *Server) Delivered(ctx context.Context, mb Mailbox, b *Bundle) (bool, er
 		return false, err
 	}
 	for _, a := range acks {
-		ab, err := readMessage(s.Key, a)
+		ab, err := readMessage(s.Key, s.Prekeys, a)
 		if err != nil || a.From != b.To || ab.Name != b.Name || ab.Digest != b.Digest {
 			continue
 		}
@@ -140,7 +140,7 @@ func (s *Server) ReceiveBundles(ctx context.Context, mb Mailbox, keep func(Deliv
 	groups := map[key]*group{}
 	var order []key
 	for _, m := range msgs {
-		b, err := readMessage(s.Key, m)
+		b, err := readMessage(s.Key, s.Prekeys, m)
 		if err != nil {
 			s.logf("identity: dropped a bundle part claiming %s: %v", m.From.Short(), err)
 			mb.Delete(ctx, m)

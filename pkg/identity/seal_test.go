@@ -68,7 +68,7 @@ func TestSealOpen(t *testing.T) {
 	if bytes.Contains(m.Sealed, secret) {
 		t.Fatal("sealed bytes carry the plaintext")
 	}
-	b, err := readMessage(bob, m)
+	b, err := readMessage(bob, nil, m)
 	if err != nil || !bytes.Equal(b.Data, secret) || b.Name != "x" {
 		t.Fatalf("recipient cannot open: %v", err)
 	}
@@ -76,13 +76,13 @@ func TestSealOpen(t *testing.T) {
 	// Another identity cannot open it: not as it is, and not re-addressed
 	// to it with a valid signature of Alice's, because it was sealed to
 	// Bob's box key and Bob's identity.
-	if _, err := readMessage(eve, m); err == nil {
+	if _, err := readMessage(eve, nil, m); err == nil {
 		t.Fatal("opened by a third party")
 	}
 	readdressed := *m
 	readdressed.To = Of(eve)
 	readdressed.Sig = sign(alice, "message", readdressed.parts()...)
-	if _, err := readMessage(eve, &readdressed); !errors.Is(err, ErrNotSealedForUs) {
+	if _, err := readMessage(eve, nil, &readdressed); !errors.Is(err, ErrNotSealedForUs) {
 		t.Fatalf("wrong recipient: %v", err)
 	}
 
@@ -96,7 +96,7 @@ func TestSealOpen(t *testing.T) {
 	} {
 		x := *m
 		change(&x)
-		if _, err := readMessage(bob, &x); err == nil {
+		if _, err := readMessage(bob, nil, &x); err == nil {
 			t.Errorf("tampered %s accepted", name)
 		}
 	}
@@ -106,7 +106,7 @@ func TestSealOpen(t *testing.T) {
 	x.Sealed = bytes.Clone(m.Sealed)
 	x.Sealed[len(x.Sealed)-1] ^= 1
 	x.Sig = sign(alice, "message", x.parts()...)
-	if _, err := readMessage(bob, &x); !errors.Is(err, ErrNotSealedForUs) {
+	if _, err := readMessage(bob, nil, &x); !errors.Is(err, ErrNotSealedForUs) {
 		t.Fatalf("changed ciphertext: %v", err)
 	}
 	// Eve strips Alice's signature and signs as herself: Bob derives the
@@ -115,7 +115,7 @@ func TestSealOpen(t *testing.T) {
 	x = *m
 	x.From = Of(eve)
 	x.Sig = sign(eve, "message", x.parts()...)
-	if _, err := readMessage(bob, &x); !errors.Is(err, ErrNotSealedForUs) {
+	if _, err := readMessage(bob, nil, &x); !errors.Is(err, ErrNotSealedForUs) {
 		t.Fatalf("re-signed by another sender: %v", err)
 	}
 

@@ -3,6 +3,7 @@ package mandate
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"strings"
 	"testing"
 	"time"
 )
@@ -63,5 +64,30 @@ func TestAdmission(t *testing.T) {
 	}
 	if v := am.Admit(now, "FR", 50, 0, 0, Spent{}); v.NeedsApproval {
 		t.Fatal("small plan under augmented autonomy waited")
+	}
+}
+
+// TestDelegatesAreSigned: the delegates are part of what the person signs,
+// the identity of a mandate changes with any change, and a mandate without
+// delegates signs the same bytes as before delegates existed.
+func TestDelegatesAreSigned(t *testing.T) {
+	m, trust := signed(t, base())
+	if strings.Contains(string(m.body()), "delegates") {
+		t.Fatal("a mandate without delegates signs a delegates field")
+	}
+	id := m.ID()
+	m.Delegates = append(m.Delegates, Delegate{Identity: "physis:someone"})
+	if err := m.Verify(trust); err == nil {
+		t.Fatal("a delegate added after signing verified")
+	}
+	if m.ID() == id {
+		t.Fatal("the identity of a changed mandate did not change")
+	}
+	_, agent, _ := ed25519.GenerateKey(rand.Reader)
+	if ok, _ := m.Delegated(agent.Public().(ed25519.PublicKey), "physis:other", now); ok {
+		t.Fatal("an unlisted key was delegated")
+	}
+	if ok, _ := m.Delegated(agent.Public().(ed25519.PublicKey), "physis:someone", now); !ok {
+		t.Fatal("a listed delegate was refused")
 	}
 }

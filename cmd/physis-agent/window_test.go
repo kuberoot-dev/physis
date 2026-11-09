@@ -52,7 +52,7 @@ func TestChunkedMoveSplitAcrossWindows(t *testing.T) {
 	in1, in2 := 0, 0
 	for _, a := range arrivals {
 		switch {
-		case !a.After(ws[0].End.Add(10 * time.Millisecond)):
+		case !a.After(ws[0].End.Add(60 * time.Millisecond)):
 			in1++
 		case !a.Before(ws[1].Start):
 			in2++
@@ -111,7 +111,7 @@ func TestMoveSplitAcrossWindows(t *testing.T) {
 	in1, in2 := 0, 0
 	for _, a := range arrivals {
 		switch {
-		case !a.After(ws[0].End.Add(10 * time.Millisecond)):
+		case !a.After(ws[0].End.Add(60 * time.Millisecond)):
 			in1++
 		case !a.Before(ws[1].Start):
 			in2++

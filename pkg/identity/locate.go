@@ -121,7 +121,7 @@ func (c *Client) Locate(ctx context.Context, target ID, n int) (*Probe, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: %s (substrate %s)", ErrNotLocatable, target.Short(), rec.Substrate)
 	}
-	tc, err := clientTLS(c.Key, target)
+	tc, err := clientTLS(c.Key, target, c.Peers)
 	if err != nil {
 		return nil, err
 	}

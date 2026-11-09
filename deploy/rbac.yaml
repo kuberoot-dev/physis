@@ -50,6 +50,10 @@ rules:
 - apiGroups: [physis.kuberoot.dev]
   resources: [attestations]
   verbs: [get, list, watch, create, update]
+# The agent checks a problem's signature against its mandate before it runs.
+- apiGroups: [physis.kuberoot.dev]
+  resources: [mandates]
+  verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -71,6 +75,12 @@ rules:
 - apiGroups: [""]
   resources: [secrets]
   verbs: [get, create]
+# The trusted principals, to verify mandates as the scheduler does, and the
+# anchors they declared, to judge location attestations.
+- apiGroups: [""]
+  resources: [configmaps]
+  resourceNames: [principals, anchors]
+  verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -89,11 +99,6 @@ rules:
 - apiGroups: [physis.kuberoot.dev]
   resources: [messages]
   verbs: [create, get, list, watch, delete]
-# The trusted operators and the anchors they declared (location attestation).
-- apiGroups: [""]
-  resources: [configmaps]
-  resourceNames: [principals, anchors]
-  verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

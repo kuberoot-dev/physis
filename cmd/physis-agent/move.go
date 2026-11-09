@@ -172,7 +172,8 @@ func (a *agent) obtainData(ctx context.Context, p *kube.Problem) (*dataset, *rec
 	}
 	// A holder that publishes api-relay is moved from through the mailbox
 	// when it has no direct endpoint or that endpoint does not answer.
-	c := &identity.Client{Key: a.priv, Resolver: &identity.Resolver{Dir: a.directory()}, Relay: a.mailbox(), Backoff: a.fetchBackoff, RelayWait: a.relayWait}
+	c := &identity.Client{Key: a.priv, Resolver: &identity.Resolver{Dir: a.directory()}, Relay: a.mailbox(), Backoff: a.fetchBackoff, RelayWait: a.relayWait,
+		Prekeys: a.prekeys, Peers: a.peers}
 	fail := &moveError{code: reason.MoveFailed}
 	for i, src := range sources {
 		from, err := identity.Parse(src.from)

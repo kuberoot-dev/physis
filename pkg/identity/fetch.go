@@ -39,6 +39,13 @@ type Client struct {
 	RelayPoll time.Duration
 	// OnChunk, when set, is called after every chunk received directly.
 	OnChunk func(done, total int64)
+	// Peers, when set, also accepts a server that presents a chain other
+	// than a self-signed identity certificate, such as an X.509-SVID, if
+	// it maps to the identity asked for (package svid).
+	Peers PeerMapper
+	// Prekeys, when set, holds this identity's signed prekeys, so that
+	// answers sealed to them through the relay open.
+	Prekeys *PrekeyStore
 	// MoveChunkSize is the chunk size FetchInto asks manifests in
 	// (default cas.DefaultChunkSize, which also fits the mailbox).
 	MoveChunkSize int64
@@ -167,7 +174,7 @@ func (c *Client) ResumeDigest(ctx context.Context, from ID, f *Fetched) error {
 // fetchInto gets name from an identity into f, after the bytes f holds.
 func (c *Client) fetchInto(ctx context.Context, from ID, name string, f *Fetched) error {
 	c.defaults()
-	tc, err := clientTLS(c.Key, from)
+	tc, err := clientTLS(c.Key, from, c.Peers)
 	if err != nil {
 		return err
 	}

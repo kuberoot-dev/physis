@@ -61,13 +61,22 @@ type Message struct {
 	To      ID
 	Nonce   Nonce
 	Expires time.Time // whole seconds
-	Sealed  []byte
-	Sig     []byte
+	// Prekey names the recipient's prekey the message was also sealed to;
+	// zero when it was sealed to the box key alone.
+	Prekey PrekeyID
+	Sealed []byte
+	Sig    []byte
 }
 
 func (m *Message) header() [][]byte {
 	exp := binary.BigEndian.AppendUint64(nil, uint64(m.Expires.Unix()))
-	return [][]byte{[]byte(m.Kind), m.From[:], m.To[:], m.Nonce[:], exp}
+	h := [][]byte{[]byte(m.Kind), m.From[:], m.To[:], m.Nonce[:], exp}
+	if !m.Prekey.IsZero() {
+		// Only when set, so that messages without a prekey sign the same
+		// bytes as before prekeys existed.
+		h = append(h, []byte("prekey"), m.Prekey[:])
+	}
+	return h
 }
 
 func (m *Message) parts() [][]byte {
@@ -119,7 +128,14 @@ func newMessage(priv ed25519.PrivateKey, kind string, to Record, n Nonce, expire
 		return nil, err
 	}
 	m := &Message{Kind: kind, From: Of(priv), To: to.ID, Nonce: n, Expires: time.Unix(expires.Unix(), 0).UTC()}
-	if m.Sealed, err = seal(priv, to.ID, to.BoxKey, message("message", m.header()...), plain); err != nil {
+	// The freshest prekey that outlives the message, when the recipient
+	// publishes one; a message that would outlive every prekey is sealed to
+	// the box key alone, as before prekeys.
+	pk := choosePrekey(to.Prekeys, m.Expires)
+	if pk != nil {
+		m.Prekey = pk.ID
+	}
+	if m.Sealed, err = seal(priv, to.ID, to.BoxKey, pk, message("message", m.header()...), plain); err != nil {
 		return nil, err
 	}
 	m.Sig = sign(priv, "message", m.parts()...)
@@ -127,15 +143,15 @@ func newMessage(priv ed25519.PrivateKey, kind string, to Record, n Nonce, expire
 }
 
 // readMessage checks the signature of a message to priv's identity and
-// opens it.
-func readMessage(priv ed25519.PrivateKey, m *Message) (*body, error) {
+// opens it, with the prekey of pks the message names, if it names one.
+func readMessage(priv ed25519.PrivateKey, pks *PrekeyStore, m *Message) (*body, error) {
 	if m.To != Of(priv) {
 		return nil, ErrNotSealedForUs
 	}
 	if err := m.Verify(); err != nil {
 		return nil, err
 	}
-	plain, err := open(priv, m.From, message("message", m.header()...), m.Sealed)
+	plain, err := open(priv, pks, m.Prekey, m.From, message("message", m.header()...), m.Sealed)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +276,7 @@ func (c *Client) viaRelay(ctx context.Context, to Record, name string) ([]byte, 
 		for _, a := range answers {
 			// Anyone can post to the mailbox; only an answer signed by the
 			// identity asked, for this nonce, that opens, counts.
-			b, err := readMessage(c.Key, a)
+			b, err := readMessage(c.Key, c.Prekeys, a)
 			if err != nil || a.From != to.ID || b.Name != name {
 				continue
 			}
@@ -303,7 +319,7 @@ func (s *Server) ServeRelay(ctx context.Context, mb Mailbox) (int, error) {
 	}
 	n := 0
 	for _, q := range reqs {
-		b, err := readMessage(s.Key, q)
+		b, err := readMessage(s.Key, s.Prekeys, q)
 		if err != nil {
 			s.logf("identity: dropped a relay request claiming %s: %v", q.From.Short(), err)
 			mb.Delete(ctx, q)

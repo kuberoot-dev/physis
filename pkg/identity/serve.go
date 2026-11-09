@@ -210,9 +210,29 @@ type Server struct {
 	// receiver's declared zone to be attested (package locate), so data is
 	// sent only where delay measurements put the receiver.
 	Attested func(ctx context.Context, to Record) error
+	// Peers, when set, also accepts callers that present a chain other
+	// than a self-signed identity certificate, such as an X.509-SVID, and
+	// maps it to their identity (package svid).
+	Peers PeerMapper
+	// Prekeys, when set, holds this identity's signed prekeys: relayed
+	// messages sealed to one of them open only while it is kept.
+	Prekeys *PrekeyStore
 	// Stream bounds the chunked streams through the mailbox (stream.go).
 	Stream  StreamLimits
 	streams streamTable
+}
+
+// PeerOf reads the identity of the caller of a request on the direct
+// channel.
+func (s *Server) PeerOf(cs *tls.ConnectionState) (ID, error) {
+	if cs == nil || len(cs.PeerCertificates) == 0 {
+		return ID{}, errors.New("identity: peer presented no certificate")
+	}
+	raw := make([][]byte, len(cs.PeerCertificates))
+	for i, c := range cs.PeerCertificates {
+		raw[i] = c.Raw
+	}
+	return peerOfChain(raw, s.Peers)
 }
 
 func (s *Server) logf(format string, args ...any) {
@@ -268,7 +288,7 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "an identity is required", http.StatusUnauthorized)
 			return
 		}
-		peer, err := peerID([][]byte{r.TLS.PeerCertificates[0].Raw})
+		peer, err := s.PeerOf(r.TLS)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
@@ -303,7 +323,7 @@ func (l *Listener) Close() error { return l.srv.Close() }
 
 // Start serves the direct channel on addr (host:port; port 0 picks one).
 func (s *Server) Start(addr string) (*Listener, error) {
-	cfg, err := serverTLS(s.Key)
+	cfg, err := serverTLS(s.Key, s.Peers)
 	if err != nil {
 		return nil, err
 	}

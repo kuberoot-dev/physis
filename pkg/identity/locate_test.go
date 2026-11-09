@@ -18,7 +18,7 @@ import (
 // answers location challenges with whatever answer gives.
 func fakeTarget(t *testing.T, d *dir, a *agent, answer func(anchor ID, n Nonce) []byte) {
 	t.Helper()
-	cfg, err := serverTLS(a.key)
+	cfg, err := serverTLS(a.key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestLocateChallengeMustBeSignedByPeer(t *testing.T) {
 	target := startAgent(t, d, newKey(t), "target", "FR", "EU", "")
 	target.srv.AnswerLocate = true
 	target.listen(t, d, "127.0.0.1:0")
-	tc, err := clientTLS(anchor.key, target.rec.ID)
+	tc, err := clientTLS(anchor.key, target.rec.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -129,6 +129,15 @@ spec:
               # Only substrates whose zone is attested by delay
               # measurements (docs/network.md, "Location attestation").
               attestedLocation: {type: boolean}
+              # Who asked, provably: the signature of a person's or a
+              # delegated agent's key (docs/network.md, "Workload and mandate identities").
+              submission:
+                type: object
+                required: [signer, mandate, signature]
+                properties:
+                  signer: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
+                  mandate: {type: string, pattern: '^mandate:sha256:[0-9a-f]{64}$'}
+                  signature: {type: string, format: byte, maxLength: 100}
           status: {type: object, x-kubernetes-preserve-unknown-fields: true}
 ---
 apiVersion: apiextensions.k8s.io/v1
@@ -279,6 +288,8 @@ spec:
               from: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
               kind: {type: string, enum: [request, response, bundle, ack, chunk, progress]}
               nonce: {type: string, pattern: '^[0-9a-f]{64}$'}
+              # The recipient's signed prekey mixed into the sealing (forward secrecy).
+              prekey: {type: string, pattern: '^[0-9a-f]{16}$'}
               # Sealed bytes, base64; at most identity.MaxSealedBytes.
               payload: {type: string, format: byte, maxLength: 480000}
               signature: {type: string, format: byte, maxLength: 100}
