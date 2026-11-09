@@ -58,6 +58,10 @@ type Result struct {
 	Quality      float64 // value / reference, accuracy / exact accuracy
 	Ops          solve.Ops
 	ResultDigest string
+	// Output is the bytes ResultDigest is the digest of: one byte per
+	// spin, or the count of correct answers in decimal. It is the result
+	// as content, which a return step moves.
+	Output []byte
 	// Host: what this process consumed.
 	HostCPUSeconds float64
 	HostWall       time.Duration
@@ -155,12 +159,15 @@ func Execute(m *device.Model, algo, effort string, in *Instance, seed uint64) (*
 	res := &Result{Value: value, Ops: ops, HostCPUSeconds: cpuSeconds() - c0, HostWall: time.Since(w0)}
 	h := sha256.New()
 	if spins != nil {
-		for _, s := range spins {
-			h.Write([]byte{byte(s)})
+		res.Output = make([]byte, len(spins))
+		for i, s := range spins {
+			res.Output[i] = byte(s)
 		}
+		h.Write(res.Output)
 		res.Quality = value / in.Reference
 	} else {
-		fmt.Fprintf(h, "%d", correct)
+		res.Output = fmt.Appendf(nil, "%d", correct)
+		h.Write(res.Output)
 		acc := float64(correct) / float64(len(in.Batch.X))
 		res.Quality = acc / in.ExactAcc
 	}

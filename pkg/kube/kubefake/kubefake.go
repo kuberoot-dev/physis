@@ -18,6 +18,7 @@ func New(objs ...runtime.Object) (*kube.Client, *dynamicfake.FakeDynamicClient) 
 		kube.Receipts:                           "ReceiptList",
 		kube.Mandates:                           "MandateList",
 		kube.Links:                              "LinkList",
+		kube.Messages:                           "MessageList",
 		{Version: "v1", Resource: "configmaps"}: "ConfigMapList",
 		{Version: "v1", Resource: "secrets"}:    "SecretList",
 	}

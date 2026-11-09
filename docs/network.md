@@ -5,7 +5,7 @@ The design (`docs/design.ru.md`, section 4.4) and the article (section
 prototype implemented the priced `Link` and the jurisdiction of paths;
 addressing by identity and mutual authentication were design only. This
 document describes the part of them that is now implemented, in
-`pkg/identity`, how it is wired into the agent, what it proves and what it
+`pkg/identity`, `pkg/relay` and `pkg/cas`, how it is wired into the agent, what it proves and what it
 does not, and what remains design.
 
 ## What is implemented
@@ -44,9 +44,19 @@ status:
 ```
 
 Two transports are defined: `https`, the agent's own listener, and
-`api-relay`, meaning reachable only through small messages exchanged via the
-API server. `status` is `x-kubernetes-preserve-unknown-fields`, so the CRDs
-did not change.
+`api-relay`, meaning reachable through sealed messages kept by the API
+server (see "The relay"). Next to the key, every agent that holds its key
+publishes a box key for sealing:
+
+```yaml
+status:
+  publicKey: 65592fbb...
+  boxKey: 3f1c...            # X25519, hex
+  boxKeySignature: 9a07...   # the identity key's signature over it
+```
+
+`status` is `x-kubernetes-preserve-unknown-fields`, so the Substrate CRD did
+not change.
 
 `identity.Resolver` maps an identity to the record of the substrate that
 holds it: substrate name, zone, jurisdiction, endpoints. It reads the
@@ -116,22 +126,84 @@ retry reason, "endpoint is held by another identity".
 `Fetched` reports how the transfer went: transport used, resolutions,
 retries and their causes.
 
-### The relay fallback
+### The relay
 
-An identity whose only endpoint is `api-relay` (an agent behind NAT that
-reaches the API server but accepts no connections) is fetched through a
-mailbox of small signed messages: A posts a request signed by A with a fresh
-nonce; B takes requests addressed to it, checks A's signature, applies the
-same policy as the direct channel, and posts an answer signed by B that
-echoes the nonce and carries the data and its digest. A accepts only an
-answer from the identity it asked, for its nonce, with a valid signature
-and matching digest. Answers are limited to 256 KiB (`MaxRelayBytes`), well
-under what the API server stores in one object.
+An identity that accepts no connections (an agent behind NAT that reaches
+the API server, or one that is away for a while) is reached through a
+mailbox kept by the API server: one namespaced `Message` object per message
+(`deploy/crds.yaml`), labelled with its recipient and kind so that an agent
+lists only its own:
 
-The protocol is implemented and tested against `identity.Relay`, an
-interface, with an in-memory implementation (`MemRelay`). The
-implementation backed by API objects is **not** written and the agent does
-not publish `api-relay`; see "What remains design".
+```yaml
+apiVersion: physis.kuberoot.dev/v1alpha1
+kind: Message
+metadata:
+  name: m-5f0c...            # from the hash of the signature: posting twice is idempotent
+  namespace: physis-system
+  labels: {physis.kuberoot.dev/to: <address without scheme>, physis.kuberoot.dev/kind: bundle}
+spec:
+  to: physis:...
+  from: physis:...
+  kind: bundle               # request | response | bundle | ack
+  nonce: 9c1e...             # 32 bytes, hex
+  payload: <base64 of the sealed bytes>
+  signature: <base64>
+  expires: "2026-11-09T18:00:00Z"
+```
+
+The interface is `identity.Mailbox` (post, list unexpired messages of a
+kind to an identity, delete); `relay.Mailbox` implements it on these
+objects, `identity.MemMailbox` in memory for tests. The size limit holds in
+both: at most 256 KiB of data per message (`MaxRelayBytes`), checked on the
+sealed bytes, which keeps an object under 0.5 MB.
+
+**Sealing.** Ed25519 keys sign and do not agree on secrets, so every
+identity also has an X25519 box key, derived with HKDF from the identity
+key's seed (one secret to keep, and the box key follows the identity across
+restarts) and published in `status.boxKey` with the identity's signature
+over it in `status.boxKeySignature`. The resolver ignores a box key whose
+signature does not verify against the identity, so whoever can write the
+Substrate status can remove the box key but cannot put their own in its
+place. A message is sealed with ephemeral-static X25519, HKDF-SHA256 and
+AES-256-GCM; the derivation is bound to the ephemeral key, both identities
+and the recipient's box key, and the header (kind, both identities, nonce,
+expiry) is the authenticated data. The sender's identity key then signs the
+header and the sealed bytes. Because the sender's identity is inside the
+key derivation, stripping the signature and signing as someone else yields
+a message that does not open. Everything is in the Go standard library
+(`crypto/ecdh`, `crypto/hkdf`, `crypto/cipher`).
+
+**Request and response.** A posts a sealed request naming the object, with
+a fresh nonce. B lists requests to it, checks the signature, opens the
+request, applies the same policy as the direct channel, and posts a sealed
+answer that echoes the nonce and carries the data and its digest, or the
+refusal; then it deletes the request. A accepts only an answer from the
+identity it asked, for its nonce, that verifies and opens, with a matching
+digest, and deletes it. A request that does not verify or open, or comes
+from an identity that cannot be answered (no substrate holds it, or it
+publishes no box key), is deleted. The client goes to the relay when the
+identity publishes `api-relay` and either has no `https` endpoint or its
+`https` endpoint did not answer in all attempts.
+
+**Store and forward.** This is the idea of the Bundle Protocol in its
+smallest form. `Server.SendBundle` checks the sender's policy, seals the
+object to the recipient in numbered parts of at most 256 KiB (up to 64
+parts, 16 MiB; a larger object goes as a stream, see "Streams through the
+mailbox"), each carrying the digest and size of the whole, under one
+nonce and one expiry, and leaves them in the mailbox. The recipient does
+not have to be there. Whenever it comes back, `Server.ReceiveBundles` takes
+the bundles whose parts are all there, checks every signature and the
+digest of the whole, hands the object to the caller to keep (the agent
+writes it to `<state>/inbox/<name>`), posts a sealed acknowledgement naming
+the bundle and its digest, and only then deletes the parts: custody passes
+from the mailbox to the recipient at the acknowledgement. An incomplete
+bundle is left for a later call; a bundle that cannot be kept stays
+unacknowledged; parts that do not verify, bundles that do not make their
+digest and bundles from unknown identities are deleted. The sender learns
+of the delivery from the acknowledgement (`Server.Delivered`). A bundle
+nobody acknowledged before it expired was not delivered; expired messages
+are left out of every listing, deleted when seen, and swept by any agent
+(`relay.Mailbox.Sweep`).
 
 ### Policy on paths
 
@@ -151,6 +223,269 @@ by its address. `identity.AllowSend` is the planner's rule for data paths
 `plan.FindLink` and `plan.Link.Forbidden` are now exported and used by both
 the planner and this policy, so the two cannot drift apart.
 
+### Data movement as a plan step
+
+A problem can now name its input dataset by content instead of by place:
+
+```yaml
+spec:
+  class: maxcut
+  instance: {gset: G22}
+  data:
+    digest: sha256:9f2c...        # 64 lowercase hex digits
+    bytes: 245760
+    holder: physis:mvmz7oylrc5w...  # identity of the substrate that holds it
+    jurisdictions: [EU]           # where the holder lets it go (optional)
+```
+
+`spec.dataZone` and `spec.dataBytes` keep working as before (priced, no
+step). With `spec.data` they may be left out; if given, they must agree with
+it (the holder's zone, `data.bytes`), or the problem is rejected as
+`InvalidRequest`.
+
+**Planning.** The scheduler resolves `holder` among the Substrate objects
+(the same `identity.Resolver` rules: unknown, retired or doubly claimed keys
+do not resolve) and requires the holder to be alive; otherwise the problem is
+rejected with `DataUnavailable`. The planner then knows the zone of the data
+and orders a move step in every candidate on another substrate:
+
+```yaml
+status:
+  plan:
+    substrate: cpu-fr
+    start: "2026-11-09T12:00:10Z"
+    move:
+      from: physis:mvmz7oylrc5w...   # holder
+      fromSubstrate: cpu-de
+      to: physis:k2x4...             # the chosen substrate's identity
+      toSubstrate: cpu-fr
+      digest: sha256:9f2c...
+      link: de-fr
+      bytes: 245760
+      joules: 1.17
+      seconds: 10.2                 # with the learned correction
+      modelSeconds: 10.0            # the link's raw prediction
+      start: "2026-11-09T12:00:00Z"  # earliest start of the move
+```
+
+On the holder itself there is no move. The move's start is the work's start
+minus the move's time, never before the planning time, so deferred work does
+not move its data hours early. A substrate with no identity cannot receive
+and is dropped with `NoLink`.
+
+**Jurisdiction.** The planner applies the holder's rule (`identity.AllowSend`)
+before ordering anything: the receiver's operator jurisdiction must be among
+`data.jurisdictions` (or `spec.jurisdictions` when that is empty), and the
+link's path must cross only jurisdictions allowed by both. A candidate that
+breaks it is dropped with `JurisdictionNotAllowed`. The holder still decides
+at transfer time by the receiver's authenticated identity, under its own
+configuration (`-object-jurisdictions`); `data.jurisdictions` is the
+requester's statement of that policy. If the holder is stricter than stated,
+the move fails with `MoveRefused`, and the scheduler does not plan that
+receiver again for the problem.
+
+**Execution.** The destination agent claims the problem at the move's start
+rather than the work's, then:
+
+1. moves the content from the holder by identity into its chunk store with
+   `identity.Client.FetchInto`, chunk by chunk (see "Chunked data" below):
+   the manifest must be of the digest asked for, every chunk is checked
+   against the manifest before it is kept, and the object is committed only
+   when the chunks, read back in order, make the digest
+   (`ErrDigestMismatch` otherwise). A holder that publishes `api-relay` and
+   has no direct endpoint, or whose direct endpoint does not answer, is
+   asked for a stream through the mailbox, and the receipt records the
+   transport (`api-relay`). When the move from the planned holder fails, the
+   agent tries the plan's fallback holders in order;
+2. keeps the data in its chunk store under the digest, with the data's
+   jurisdictions, so it is a holder from now on and announces it (data
+   already there is used without a move);
+3. waits for the work's planned start and computes. A Gset instance is read
+   as a stream from the chunk store, every chunk checked as it is read, so
+   the computation runs on exactly the named content and the raw dataset is
+   never held whole;
+4. moves the result back when the plan has a return step (see "Results
+   back");
+5. signs a receipt with `dataDigest` and `move` (from, to, link, transport,
+   digest, bytes, measured seconds, start, retries, chunks resumed, holders
+   that failed before this one), and reports `result.moveBytes` and
+   `result.moveSeconds`.
+
+Holders find content by digest: the agent's store (`identity.LocalStore`)
+is the chunk store and the files of `-objects`. A file is served when its
+name is the digest or its content has it (digests are cached by path, size
+and modification time), so an operator can keep `G22` under its own name;
+files are read in place, never whole.
+
+**Failure.** A failed move never fails the computation and never computes on
+wrong bytes. The agent returns the problem to the pool (`Pending`, plan and
+claim cleared, `replans` incremented) with a reason code in
+`status.reasonCodes` and an entry in `status.moveFailures` (receiver,
+holder, code, message, time):
+
+| Code | Cause | What the scheduler does next |
+|---|---|---|
+| `DataCorrupt` | the bytes do not match the digest | one holder: rejects the problem, any receiver would get the same bytes; replicas: does not ask that holder again, rejects when no holder is left |
+| `MoveRefused` | the holder's policy refused this receiver | plans again without that receiver (with replicas: without that holder for that receiver) |
+| `MoveFailed` | holder unreachable, transfer broken, no key in the agent | plans again |
+| `DataUnavailable` | a holder planned to compute does not hold the data | plans again |
+
+Every holder the agent tried is recorded. After `MaxMoveFailures` (3) failed
+moves per holder the problem is rejected with the last code.
+
+**Learning.** Measured moves feed the scheduler like device time does. For a
+move over a declared link, the scheduler compares `result.moveSeconds` with
+the link's raw prediction scaled to the bytes that really moved and keeps an
+EWMA correction under `link:<name>/seconds` in the learn store; the planner
+multiplies the link's predicted time by it. Scaling by the measured bytes
+means a dataset declared with a wrong size does not teach the link a wrong
+speed. Undeclared paths have no speed to correct.
+
+### Chunked data
+
+An object is no longer held in memory whole. `pkg/cas` is a
+content-addressed chunk store: an object is cut into chunks of a fixed size
+(256 KiB by default, so that one chunk fits one relayed message; up to
+16 MiB), each chunk is kept once under the SHA-256 of its bytes, and the
+object is a manifest:
+
+```json
+{"digest": "sha256:9f2c...", "size": 2147483648, "chunkSize": 262144,
+ "chunks": ["3b1e...", "..."], "root": "c07a..."}
+```
+
+`digest` is the SHA-256 of the whole content, the same digest `spec.data`
+names, so the manifest maps the object's address to its chunks; `root` is
+the Merkle root of the chunk hashes (leaves and nodes with distinct
+prefixes), which a manifest received in pages must reproduce. Writing,
+reading and committing an object hold one chunk in memory. Every chunk is
+checked against its hash when it is written (`PutChunk` refuses other bytes)
+and again whenever it is read, so a chunk that rotted on disk is
+`ErrCorrupt` at that chunk, not a wrong result later. `Commit` keeps an
+object only when all its chunks are there and, read in order, make the
+digest; a manifest whose chunks each match but whose whole does not is
+`ErrDigestMismatch`. Chunks of a transfer that was given up are removed by
+`Prune` after an age.
+
+On the direct channel the receiver asks
+`GET /physis/v1/manifests/{digest}?chunk=262144` (same policy as the
+object), then each chunk it does not keep as a byte range of the object,
+pinned with `If-Range` to the digest. Because chunks are named by content,
+resuming needs no state: after a break, a restart of the receiver, or a
+switch to another holder of the same content, the receiver asks only for the
+chunks its store lacks. A chunk from the authenticated holder that does not
+match the holder's own manifest ends the move with `ErrDigestMismatch`
+without being kept.
+
+`identity.LocalStore` is the adapter for what existed: the files of a
+directory (`DirStore`'s behaviour, now read in place) and the chunk store.
+Manifests of files, and of chunked objects at another chunk size, are
+computed once as a stream and cached. `Migrate` (agent flag
+`-migrate-objects`) imports the files into the chunk store under their names.
+An object received for a problem keeps the problem's data jurisdictions in
+the store, narrowed by the store's own; restrictions that do not overlap
+allow nobody, not everybody.
+
+### Streams through the mailbox
+
+A bundle is posted whole; a stream is not. A move from a holder reachable
+only through the mailbox is a request with `stream: true`, the chunk size
+and the chunk to start from. The holder answers under the request's nonce:
+first the manifest in pages (3000 chunk hashes per message), then at most
+`Window` chunks (default 8), each a `Message` of its own. The receiver
+checks every chunk against the manifest, keeps it, deletes its message and
+posts a `progress` message: every chunk before `next` is kept. Only then
+does the holder post the next chunks. The API server therefore keeps at most
+the window of chunks of a stream (2 MiB by default) whatever the size of the
+object, plus the manifest pages until the stream completes.
+
+A break on either side loses nothing. A sender that hears no progress for
+`Resend` (30 s) posts the window again; duplicate chunks are harmless. A
+receiver whose stream stalls for `RelayWait` asks again, with the index of
+the first chunk it lacks, and a holder that restarted without any memory of
+the stream starts a new one there. Every message of a stream carries its
+expiry (`StreamTTL`, 1 h for moves), and what an abandoned stream leaves,
+at most a window and the manifest pages, is swept with it. Limits are
+server settings (`identity.StreamLimits`): window, concurrent streams (16,
+then the request is answered `ErrBusy` and asked again), largest object
+(16 GiB), resend interval; the size of one message stays `MaxRelayBytes`.
+
+The same mechanism pushes objects: `SendStream`, and `SendBundle` by itself
+for objects over the bundle limit, leave a stream of `chunk` messages for a
+recipient that need not be there; the recipient's `ReceiveStreams` keeps the
+chunks as they come, commits the object under the jurisdictions it came
+with, hands it on, and posts `done`, after which the sender's `Delivered`
+reports it. A recipient with a smaller size limit, an unknown sender, a
+chunk that does not match the manifest or a manifest that does not make its
+digest is refused, and the sender is told why. Two message kinds were added
+to the `Message` CRD: `chunk` and `progress`.
+
+### Replicas and the choice of holder
+
+A dataset can have several holders. `spec.data.holder` is now optional next
+to `spec.data.holders`, and every agent that serves its identity announces
+the digests of its chunk store in `status.holds` (newest first, at most
+256), so a substrate that received data is a holder from then on. The
+scheduler counts as holders the listed identities and every substrate
+announcing the digest, leaves out those that do not resolve or are silent,
+and refuses the problem with `DataUnavailable` only when none is left.
+
+For every candidate substrate the planner considers every holder, drops
+those whose path the data may not take or that refused this receiver
+before, and moves the data from the cheapest by the request's policy: the
+shortest move for `fastest`, the least energy otherwise, the other as a
+tie-break. The others are kept in the move step as `fallbacks`, cheapest
+first, with what each would cost:
+
+```yaml
+move:
+  from: physis:de...            # the cheapest holder for this receiver
+  fromSubstrate: cpu-de
+  link: de-fr
+  fallbacks:
+  - {from: "physis:pl...", fromSubstrate: cpu-pl, link: pl-fr, joules: 3000, seconds: 1}
+```
+
+On a holder there is no move. The destination falls back in order without
+going back to the scheduler, and records every holder that failed. An
+announcement is a claim, not a proof: a holder that serves other bytes is
+caught by the digest, its move fails with `DataCorrupt`, and the scheduler
+does not ask it again.
+
+### Results back
+
+`spec.returnTo` asks for the result to be moved back after the work: an
+identity address, or `holder` for the holder the data came from. The
+scheduler resolves it to a substrate and the predicted size of the result
+(one byte per spin for MaxCut); the planner adds a return step to every
+candidate on another substrate, priced from the link like a move: its
+energy is in the candidate's joules and carbon, at the mean intensity of
+both ends, and the work must finish early enough for the result to arrive
+by the deadline.
+
+```yaml
+return:
+  from: physis:fr...
+  to: physis:de...
+  toSubstrate: cpu-de
+  link: de-fr
+  bytes: 2000
+  joules: 0.0095
+  seconds: 0.01
+  start: "2026-11-09T12:00:30Z"   # when the work is planned to end
+```
+
+The agent's result is now content too: `run.Result.Output` are the bytes
+whose digest is `result.resultDigest`. After computing, the agent keeps
+them in its chunk store and pushes them to the receiver as a stream, under
+its own policy and the problem's jurisdictions, so the receiver need not be
+there. It waits up to `-return-wait` for the acknowledgement, then signs the
+receipt with `return` (from, to, link, digest, bytes, seconds, and
+`pending` when not yet acknowledged) and reports `result.returnedTo` and
+`result.returnDelivered`. A result that is not acknowledged in time stays
+in the mailbox until `-return-ttl` and is pumped further by the agent. A
+return that cannot be sent is logged; it never fails the computation.
+
 ### In the agent
 
 Off by default: without `-listen` the agent opens no port and publishes no
@@ -162,10 +497,27 @@ endpoints, so existing stands and the conformance suite are unchanged.
 | `-advertise host:port` | the address published in `status.endpoints` (default: the listen address, or `$POD_IP` / host name when listening on all addresses) |
 | `-objects dir` | the files served as named objects (default `<state>/objects`) |
 | `-object-jurisdictions EU,CH` | where those files may be sent (empty: any registered substrate) |
-| `-fetch physis:<id>/<name>` `-fetch-out file` | fetch one object with the agent's key and exit |
+| `-fetch physis:<id>/<name>` `-fetch-out file` | fetch one object with the agent's key and exit; through the mailbox when the identity publishes `api-relay` and no direct endpoint answers |
+| `-relay` | publish an `api-relay` endpoint and poll the mailbox every second: answer requests for `-objects`, take bundles into `-inbox`, sweep expired messages |
+| `-inbox dir` | where received bundles are written (default `<state>/inbox`) |
+| `-send physis:<id>/<name>` `-send-ttl 1h` | send `-objects/<name>` as a bundle (as a stream when it is over 16 MiB), wait for the acknowledgement until it expires, and exit |
+| `-chunks dir` | the chunk store that keeps moved, received and returned data by content (default `<state>/chunks`) |
+| `-migrate-objects` | import the files of `-objects` into the chunk store at start |
+| `-return-wait 30s` `-return-ttl 24h` | how long the agent waits for the acknowledgement of a result moved back, and how long the result waits in the mailbox |
+
+Every agent that holds its key publishes its box key, with or without these
+flags, so that answers and bundles can be sealed to it. The mailbox is in
+the agent's namespace (`-namespace`, from `POD_NAMESPACE`, default
+`physis-system`).
 
 The agent's ClusterRole gains `get, list, watch` on `links` (in
-`deploy/rbac.yaml` and the chart), for the path policy.
+`deploy/rbac.yaml` and the chart), for the path policy. A Role
+`physis-agent-mailbox` in the agents' namespace grants `create, get, list,
+watch, delete` on `messages`. RBAC cannot tell whose a message is; the
+signatures do. An agent can read other agents' messages only as sealed
+bytes and cannot write one in another's name; deleting another agent's
+message is the most it can do, and that is a lost message, as on any
+network.
 
 A stand run (envtest control plane with no nodes, three agents, B in DE/EU
 serving a 3 MB file to EU only): A in FR/EU fetched it and the bytes
@@ -183,15 +535,27 @@ endpoint, and A fetched again by the same address.
   authentication proves who the receiver is, not where it is; the claim is
   as good as the operator who registered the substrate. Attestation of
   location is outside the prototype.
-- Relay messages are signed, not encrypted: whoever can read the mailbox
-  sees the data.
-- Objects are held in memory whole; the store is a directory of files. This
-  is a prototype of the protocol, not a data plane.
+- Relay messages are sealed to the recipient and signed by the sender. The
+  API server and whoever can read the mailbox see who sends to whom, when,
+  how much and of which kind, but not the object, its name or a refusal.
+  They can drop, delay or replay messages: a replayed request is answered
+  again to its own sender only, a replayed bundle is delivered again under
+  the same name and digest, and nothing extends a message's signed expiry.
+- There is no forward secrecy: whoever later obtains an identity key opens
+  every message ever sealed to it that they kept.
+- Data moves and is kept chunk by chunk, and a test moves an object six
+  times the memory budget it allows itself. The chunk store is a directory
+  of files on one disk; it has no replication of its own, no erasure coding
+  and no quota. Replicas are copies that substrates made by computing, not
+  a placement the system maintains.
+- A manifest is as large as its chunk list (67 bytes per chunk: 256 MiB for
+  a 1 TiB object at 256 KiB chunks); chunks are hashed with SHA-256, one
+  core per transfer.
 - There is no revocation besides key rotation, which retires the old key.
 
 ## Tests
 
-`go test ./pkg/identity`:
+`go test ./pkg/identity ./pkg/plan ./cmd/physis-agent ./cmd/physis-scheduler`:
 
 | Test | What it checks |
 |---|---|
@@ -203,18 +567,69 @@ endpoint, and A fetched again by the same address.
 | `TestFetchRefusesWrongPeer` | an endpoint held by another key never yields data |
 | `TestServerAuthenticatesCaller` | unregistered caller, receiver outside the data's jurisdictions, path through UK, unreadable links, missing object |
 | `TestFetchSmallAndEmptyObjects`, `TestFetchDetectsChangedObject` | edge cases of ranged transfer |
-| `TestRelayFallback`, `TestRelayRejectsForgery` | relay transfer, size limit, policy through the relay, forged answers and requests ignored |
+| `TestRelayFallback`, `TestRelayRejectsForgery` | relay transfer, size limit, policy through the relay; answers forged in B's name and requests forged in A's name are ignored and deleted |
+| `TestRelayWhenDirectFails` | a published direct endpoint that does not answer; the client falls back to the relay |
+| `TestBoxKeyIsStableAndSigned`, `TestSealOpen` | box key derivation; a box key signed by another identity or swapped in the status is ignored; a third party cannot open; tampering with the sealed bytes, kind, nonce, expiry or sender fails; a signature stripped and replaced by another sender's leaves a message that does not open; nothing is sealed to an identity without a verified box key |
+| `TestBundleStoreAndForward`, `TestBundleExpires`, `TestBundleWaitsForAllParts`, `TestBundleRefusedAndForged` | a three-part bundle waits while B is away and is delivered when it comes back, with the acknowledgement and an empty mailbox; expiry and sweep; an incomplete bundle and one that cannot be kept are left; policy on bundles; forged parts and a wrong digest are dropped |
+| `TestFetchIntoLargerThanMemory` | 64 MiB from one chunk store to another over TLS with a 10 MiB budget on the growth of the live heap (it grows by under 2 MiB) |
+| `TestFetchIntoResumes` | a move broken after four chunks resumes with another holder (one keeping a plain file, one a chunk store) that drops the connection once more; only the missing chunks move |
+| `TestCorruptedChunkDetected` | one damaged chunk on the direct channel: earlier chunks kept, the damaged one not, nothing committed, `ErrDigestMismatch`; through the mailbox the holder refuses to send it; a manifest naming the digest but describing other content is not committed |
+| `TestStreamMoveThroughMailbox` | 20 MiB from a relay-only holder with a window of 3: at most 4 messages in the mailbox at once, none left after |
+| `TestStreamResumesAfterHolderRestart` | the holder restarts without memory mid-stream; the receiver asks again from the first missing chunk and every chunk moves once |
+| `TestPushStream` | an object over the bundle limit sent with `SendBundle` goes as a stream; only the window waits while the recipient is away; delivered and acknowledged; a recipient with a smaller limit refuses and the sender learns `ErrTooLarge` |
+| `TestLocalStoreFilesAndMigration` | files served in place by name and by content; paths refused; migration into the chunk store and announcement; non-overlapping restrictions allow nobody |
+| `TestFetchByDigest`, `TestIsDigest`, `TestDirStoreByContent` | fetch by content; a holder serving other bytes under the digest fails with `ErrDigestMismatch`; lookup by content in a directory |
+| `TestFetchByDigestThroughRelay` | fetch by content from a holder with only `api-relay`: the unsealed bytes are checked against the digest, a holder serving other bytes under it fails with `ErrDigestMismatch`, missing content is `ErrNoObject` |
+| `TestContentAddressedDataPlansAMove` (plan) | move step present on another substrate, absent on the holder; priced and timed from the link; learned link time applied |
+| `TestMoveRefusedByJurisdiction` (plan) | receiver outside the data's jurisdictions, path through a jurisdiction the data does not allow, request jurisdictions applied to the move, receiver without an identity |
+| `TestMoveByIdentityThenCompute` (agent) | two in-process agents: the destination fetches the dataset by identity from the holder, checks the digest, keeps it, computes on it; the signed receipt and the result carry the move |
+| `TestCorruptedHolderFailsTheMoveNotTheComputation` (agent) | a holder with corrupted bytes: problem back in the pool with `DataCorrupt`, a failure record, no receipt, nothing kept |
+| `TestHolderPolicyRefusesTheMove` (agent) | the holder's policy refuses the receiver: `MoveRefused` |
+| `TestDataForResolvesTheHolder`, `TestAfterFailedMoves`, `TestLearnMove` (scheduler) | resolution of the holder and refusals; what failed moves change; link learning scaled by measured bytes |
+| `TestHolderChoicePerCandidate` (plan) | three holders: the cheapest in energy for min-energy, the fastest for fastest, the one behind a forbidden path never, fallbacks in order, refusing holders skipped, no move on a replica |
+| `TestResultReturnIsPriced` (plan) | the return step from the link, its energy in the candidate, its start at the work's end, none on the holder itself, dropped when it would arrive after the deadline or has no link |
+| `TestDataForReplicasAndAnnouncements`, `TestAfterFailedMovesWithReplicas`, `TestReturnFor` (scheduler) | listed and announced holders, silent ones left out, none at all; a corrupt holder dropped, a refusal kept per pair, failures per holder; `spec.returnTo` resolution |
+| `TestMoveFallsBackToAnotherHolder` (agent) | the planned holder serves corrupted bytes; the destination falls back, computes on the right bytes, the receipt records the fallback, and the destination announces the data |
+| `TestRelayOnlyHolderLargeMoveThenCompute` (agent) | a 1.5 MB dataset from a relay-only holder through Message objects on the fake API client, computed on and recorded as `api-relay` |
+| `TestResultMovedBack` (agent) | the result pushed back to the holder, committed there under the result digest, acknowledged, recorded in the receipt and the result |
+
+`go test ./pkg/relay` (on the client-go fake dynamic client):
+
+| Test | What it checks |
+|---|---|
+| `TestMailboxOnObjects` | signatures survive the object; listing by recipient, kind and nonce; idempotent post; a relabelled object is not listed for the new label; delete; size limit |
+| `TestStoreAndForwardThroughAPI` | a four-part bundle with B offline for two hours, then delivered and acknowledged, no objects left; a second bundle expires and is swept |
+| `TestFetchThroughAPIRelay` | `Client.Fetch` through Message objects to an identity with only `api-relay`; a refusal comes back as such |
+| `TestLargeMoveThroughAPIRelay` | 12 MiB (48 messages' worth) from a relay-only holder as a stream of Message objects with a window of 4: at most 4 objects at once, none left; a move given up halfway leaves at most a window, swept at its expiry |
+
+`go test ./pkg/cas`: round trips at chunk boundaries, a 96 MiB object
+written, read and committed with a 12 MiB heap budget, a damaged chunk
+detected at that chunk, commits refused for missing chunks, a lying digest,
+reordered chunks, a wrong size or an oversized chunk, names, listing and
+pruning.
+
+`deploy/kubepkg/physis` checks that the chart and the distribution addon
+carry the same CRDs as `deploy/crds.yaml`.
 
 ## What remains design
 
-- **API-backed relay.** One small object per message, deleted on take, with
-  RBAC limited to the agent's namespace; then the agent can publish
-  `api-relay`. The protocol and its limit are ready for it. Relay payloads
-  should be encrypted to the receiver's key.
-- **Transfers as plan steps.** The planner prices moving data and waits for
-  it, but does not yet order a fetch; nothing ties a problem's dataset to
-  the object store, and objects are named, not yet addressed by digest end to
-  end.
+- **The relay at scale.** Agents poll the mailbox every second with a label
+  selector; a watch, and a mailbox per namespace or site, would be the
+  next steps. Streams keep the API server's load to a window per stream, but
+  every byte still passes through etcd, which is not a data plane: a
+  direct endpoint, or an object store between sites, is the way for large
+  data. A sender that restarts forgets its pushed streams; their posted
+  window still arrives, the rest does not until it is sent again. Custody
+  is end to end (the mailbox, then the recipient); there are no
+  intermediate custodians between sites.
+- **Data placement.** A problem names one dataset. Replicas exist where data
+  was put or moved; nothing creates them ahead of demand, keeps a number of
+  them, or removes them. Parallel fetching of chunks from several holders at
+  once is not done (holders are tried one after another). Random and digits
+  instances are generated or bundled, so for them the moved dataset is
+  checked and recorded but does not change the input. The link's energy is
+  the model's; only its time is measured. The result's return is measured
+  but not learned from.
 - **Workload identities.** Only substrates have identities. Problems,
   datasets and people's mandates would need their own, and an interoperable
   form (SPIFFE IDs and SVIDs) for existing service meshes.
@@ -223,8 +638,10 @@ endpoint, and A fetched again by the same address.
   centre, multipath, and the choice among them by the application's delivery
   semantics are design.
 - **Delay-tolerant delivery.** Ranged resume survives a break of seconds to
-  minutes. Store-and-forward custody over links that are absent for hours
-  (Bundle Protocol v7) is design.
+  minutes; bundles in the mailbox survive a recipient that is away for
+  hours, up to their expiry. Bundle Protocol v7 itself (its wire format,
+  routing through several custodians, links scheduled in advance) is
+  design.
 - **Replacing kube-proxy and the CNI.** The identity endpoint runs over
   whatever IP network the site has. Pod networking, Services and
   NetworkPolicy are untouched; enforcement of identity policy in the
@@ -238,14 +655,15 @@ endpoint, and A fetched again by the same address.
 |---|---|
 | 1. Addressing by identity, not by IP | Implemented for substrates: address, resolution, re-resolution after a move. Workloads and data: design |
 | 2. Link as an object with a price | Implemented earlier (`Link`, TC-17) |
-| 3. Data movement as a planned operation | Priced and timed by the planner; the transfer itself now exists between agents; triggering it from a plan and content addressing end to end: design |
+| 3. Data movement as a planned operation | Implemented for one content-addressed dataset with replicas: the plan carries a move step from the cheapest holder with fallbacks, the destination executes it by identity chunk by chunk (resumable, also through the mailbox) before computing, the digest is checked per chunk and end to end, the receipt records it, measured moves correct the link's time, and a requested return of the result is a priced step |
 | 4. Transport by context | Design |
 | 5. Policy by purpose and jurisdiction | Implemented in the planner and now also at the sending agent, by authenticated identity |
-| 6. Mutual authentication by default | Implemented on the identity channel (TLS 1.3 with identity keys, signed relay messages); the rest of the cluster network is unchanged |
+| 6. Mutual authentication by default | Implemented on the identity channel (TLS 1.3 with identity keys; relay messages sealed to the recipient and signed by the sender); the rest of the cluster network is unchanged |
 | 7. No global flat address space | Partly: the identity channel needs only that the endpoint be reachable, or the API server for the relay; the cluster's own pod network stays as it is |
 
 The migration path the article describes, "first links and the price of
 moving as objects next to the existing network, then data movement as a
-plan step, then identity replacing IP in policies and receipts", moves one
-step: identity now replaces IP for moving data between substrates and for
-the decision whether to send it.
+plan step, then identity replacing IP in policies and receipts", has now
+taken its second step, data movement as a plan step, and part of the third:
+identity replaces IP for moving data, for the decision whether to send it
+and in the receipt that records the move.

@@ -19,9 +19,10 @@ import (
 type Client struct {
 	Key      ed25519.PrivateKey
 	Resolver *Resolver
-	// Relay is used when the identity has no direct endpoint; nil turns
+	// Relay is used when the identity publishes api-relay and has no
+	// direct endpoint, or its direct endpoint does not answer; nil turns
 	// the fallback off.
-	Relay Relay
+	Relay Mailbox
 	// ChunkSize is the size of one ranged request (default 1 MiB). A
 	// broken transfer loses at most one chunk.
 	ChunkSize int64
@@ -33,8 +34,17 @@ type Client struct {
 	// RelayWait bounds the wait for an answer through the relay (default
 	// 30 s).
 	RelayWait time.Duration
+	// RelayPoll is the interval between looks for the answer (default
+	// 100 ms).
+	RelayPoll time.Duration
 	// OnChunk, when set, is called after every chunk received directly.
 	OnChunk func(done, total int64)
+	// MoveChunkSize is the chunk size FetchInto asks manifests in
+	// (default cas.DefaultChunkSize, which also fits the mailbox).
+	MoveChunkSize int64
+	// StreamTTL is how long a stream asked through the mailbox may take
+	// before it is asked again from the last chunk kept (default 1 h).
+	StreamTTL time.Duration
 }
 
 // Fetched is the result of a fetch and how it went.
@@ -48,6 +58,11 @@ type Fetched struct {
 	Resolutions, Retries int
 	Failures             []error
 }
+
+// ErrDigestMismatch is returned when the bytes received are not the ones
+// their digest names: the peer serves other content under the name, or
+// the object changed during the transfer.
+var ErrDigestMismatch = errors.New("identity: content does not match its digest")
 
 // ErrNoEndpoint is returned when the identity has no endpoint the client
 // can use.
@@ -72,6 +87,33 @@ func (c *Client) defaults() {
 	if c.RelayWait <= 0 {
 		c.RelayWait = 30 * time.Second
 	}
+	if c.RelayPoll <= 0 {
+		c.RelayPoll = 100 * time.Millisecond
+	}
+	if c.StreamTTL <= 0 {
+		c.StreamTTL = time.Hour
+	}
+}
+
+// viaRelayInto fetches the whole object through the relay into f, if the
+// identity publishes api-relay and the client has a mailbox; ok is false
+// when it does not. Bytes already received directly must be a prefix of
+// the same object.
+func (c *Client) viaRelayInto(ctx context.Context, f *Fetched, rec Record, name string) (ok bool, err error) {
+	if _, relay := rec.Endpoint(v1.TransportRelay); !relay || c.Relay == nil {
+		return false, nil
+	}
+	data, err := c.viaRelay(ctx, rec, name)
+	if err != nil {
+		return true, err
+	}
+	// The digest is pinned either by FetchDigest or by the direct chunks
+	// already received; the unsealed bytes must be that content.
+	if f.Digest != "" && Digest(data) != f.Digest {
+		return true, fmt.Errorf("%w: %s through the relay is %s, expected %s", ErrDigestMismatch, name, Digest(data), f.Digest)
+	}
+	f.Data, f.Digest, f.Via = data, Digest(data), v1.TransportRelay
+	return true, nil
 }
 
 // Fetch gets a named object from an identity. It resolves the identity to
@@ -83,6 +125,25 @@ func (c *Client) defaults() {
 // has. The result is checked against the content digest the peer
 // announced at the first chunk.
 func (c *Client) Fetch(ctx context.Context, from ID, name string) (*Fetched, error) {
+	return c.fetch(ctx, from, name, "")
+}
+
+// FetchDigest gets the object whose content is digest from an identity:
+// content addressing end to end. The digest is the name asked for, it is
+// pinned from the first byte (a peer announcing other content fails at
+// once, before the transfer), and the whole result is checked against it,
+// so bytes that are not the named content are never returned. A mismatch
+// is ErrDigestMismatch.
+func (c *Client) FetchDigest(ctx context.Context, from ID, digest string) (*Fetched, error) {
+	if !IsDigest(digest) {
+		return nil, fmt.Errorf("identity: %q is not a content digest (sha256:<64 hex>)", digest)
+	}
+	return c.fetch(ctx, from, digest, digest)
+}
+
+// fetch gets name from an identity; want, when set, is the digest the
+// content must have.
+func (c *Client) fetch(ctx context.Context, from ID, name, want string) (*Fetched, error) {
 	c.defaults()
 	tc, err := clientTLS(c.Key, from)
 	if err != nil {
@@ -92,7 +153,7 @@ func (c *Client) Fetch(ctx context.Context, from ID, name string) (*Fetched, err
 	defer tr.CloseIdleConnections()
 	hc := &http.Client{Transport: tr}
 
-	f := &Fetched{}
+	f := &Fetched{Digest: want}
 	var rec Record
 	total := int64(-1)
 	for total < 0 || int64(len(f.Data)) < total {
@@ -119,15 +180,10 @@ func (c *Client) Fetch(ctx context.Context, from ID, name string) (*Fetched, err
 			}
 			ep, direct := rec.Endpoint(v1.TransportHTTPS)
 			if !direct {
-				if _, relay := rec.Endpoint(v1.TransportRelay); relay && c.Relay != nil {
-					data, err := c.viaRelay(ctx, from, name)
+				if relayed, err := c.viaRelayInto(ctx, f, rec, name); relayed {
 					if err != nil {
 						return nil, err
 					}
-					if f.Digest != "" && Digest(data) != f.Digest {
-						return nil, fmt.Errorf("identity: %s changed during the transfer", name)
-					}
-					f.Data, f.Digest, f.Via = data, Digest(data), v1.TransportRelay
 					return f, nil
 				}
 				last = fmt.Errorf("%w for %s (substrate %s)", ErrNoEndpoint, from.Short(), rec.Substrate)
@@ -157,11 +213,20 @@ func (c *Client) Fetch(ctx context.Context, from ID, name string) (*Fetched, err
 			}
 		}
 		if !ok {
+			// The direct endpoint did not answer: an identity that also
+			// publishes api-relay is asked through the mailbox.
+			f.Failures = append(f.Failures, last)
+			if relayed, err := c.viaRelayInto(ctx, f, rec, name); relayed {
+				if err != nil {
+					return nil, err
+				}
+				return f, nil
+			}
 			return nil, fmt.Errorf("identity: fetch %s from %s: %w", name, from.Short(), last)
 		}
 	}
 	if Digest(f.Data) != f.Digest {
-		return nil, fmt.Errorf("identity: %s does not match its digest %s", name, f.Digest)
+		return nil, fmt.Errorf("%w: %s, expected %s", ErrDigestMismatch, name, f.Digest)
 	}
 	return f, nil
 }
@@ -188,6 +253,9 @@ func (c *Client) chunk(ctx context.Context, hc *http.Client, addr, name string, 
 	etag := strings.Trim(resp.Header.Get("ETag"), `"`)
 	switch resp.StatusCode {
 	case http.StatusPartialContent:
+		if digest != "" && etag != digest {
+			return nil, 0, "", permanent{fmt.Errorf("%w: %s is announced as %s, expected %s", ErrDigestMismatch, name, etag, digest)}
+		}
 		size, err := rangeTotal(resp.Header.Get("Content-Range"))
 		if err != nil {
 			return nil, 0, "", err
@@ -198,8 +266,11 @@ func (c *Client) chunk(ctx context.Context, hc *http.Client, addr, name string, 
 		}
 		return body, size, etag, nil
 	case http.StatusOK:
-		if offset > 0 || (digest != "" && etag != digest) {
-			return nil, 0, "", permanent{fmt.Errorf("identity: %s changed during the transfer", name)}
+		if offset > 0 {
+			return nil, 0, "", permanent{fmt.Errorf("%w: %s changed during the transfer", ErrDigestMismatch, name)}
+		}
+		if digest != "" && etag != digest {
+			return nil, 0, "", permanent{fmt.Errorf("%w: %s is announced as %s, expected %s", ErrDigestMismatch, name, etag, digest)}
 		}
 		body, err := io.ReadAll(resp.Body)
 		if err != nil {
