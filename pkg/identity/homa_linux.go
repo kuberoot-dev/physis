@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -123,8 +124,35 @@ func (h *homaSock) send(to unix.Sockaddr, id uint64, msg []byte) (uint64, error)
 	}
 	args := make([]byte, homaSendArgsLen)
 	binary.NativeEndian.PutUint64(args, id)
-	if _, err := unix.SendmsgN(h.fd, msg, args, to, 0); err != nil {
-		return 0, fmt.Errorf("homa: sendmsg: %w", err)
+	// Homa reads its arguments from msg_control in user memory and writes
+	// the new RPC id back there. That only works with msg_controllen 0: a
+	// non-zero length makes the kernel copy the control buffer into kernel
+	// memory first, and Homa refuses it. unix.SendmsgN always sets the
+	// length, so the call is made directly.
+	sa, ok := to.(*unix.SockaddrInet6)
+	if !ok {
+		return 0, fmt.Errorf("homa: peer address %T is not IPv6", to)
+	}
+	raw := unix.RawSockaddrInet6{Family: unix.AF_INET6, Addr: sa.Addr, Scope_id: sa.ZoneId}
+	binary.BigEndian.PutUint16((*[2]byte)(unsafe.Pointer(&raw.Port))[:], uint16(sa.Port))
+	body := msg
+	if len(body) == 0 {
+		body = []byte{0}[:0:1]
+	}
+	iov := unix.Iovec{Base: unsafe.SliceData(body)}
+	iov.SetLen(len(msg))
+	var hdr unix.Msghdr
+	hdr.Name = (*byte)(unsafe.Pointer(&raw))
+	hdr.Namelen = unix.SizeofSockaddrInet6
+	hdr.Iov = &iov
+	hdr.SetIovlen(1)
+	hdr.Control = &args[0]
+	hdr.SetControllen(0)
+	_, _, e := unix.Syscall(unix.SYS_SENDMSG, uintptr(h.fd), uintptr(unsafe.Pointer(&hdr)), 0)
+	runtime.KeepAlive(body)
+	runtime.KeepAlive(&raw)
+	if e != 0 {
+		return 0, fmt.Errorf("homa: sendmsg: %w", e)
 	}
 	return binary.NativeEndian.Uint64(args), nil
 }

@@ -47,7 +47,7 @@ func TestHomaLoopback(t *testing.T) {
 	d := newDir()
 	a := startAgent(t, d, newKey(t), "a", "DE", "EU", "")
 	b := startAgent(t, d, newKey(t), "b", "DE", "EU", "127.0.0.1:0")
-	hl, err := b.srv.StartHoma("[::1]:0")
+	hl, err := b.srv.StartHoma("[::1]:4711") // servers take ports below 32768
 	if err != nil {
 		t.Fatal(err)
 	}
