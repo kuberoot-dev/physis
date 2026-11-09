@@ -101,6 +101,16 @@ spec:
               jurisdictions: {type: array, items: {type: string}}
               dataZone: {type: string}
               dataBytes: {type: number}
+              # The input dataset by content and the identity that holds it
+              # (docs/network.md, "Data movement as a plan step").
+              data:
+                type: object
+                required: [digest, bytes, holder]
+                properties:
+                  digest: {type: string, pattern: '^sha256:[0-9a-f]{64}$'}
+                  bytes: {type: integer, minimum: 0}
+                  holder: {type: string, pattern: '^physis:[a-z2-7]+$'}
+                  jurisdictions: {type: array, items: {type: string}}
               mandate: {type: string}
               physics: {type: array, items: {type: string}}
               dryRun: {type: boolean}

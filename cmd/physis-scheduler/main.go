@@ -217,7 +217,7 @@ func (s *scheduler) reconcile(ctx context.Context) error {
 			continue
 		}
 		live = append(live, &plan.Substrate{Name: sub.Meta.Name, Zone: sub.Spec.Zone, Operator: sub.Spec.Operator, Jurisdiction: sub.Spec.Jurisdiction, Model: m,
-			Reserved: reserved[sub.Meta.Name], Slots: max(sub.Spec.Slots, 1)})
+			Reserved: reserved[sub.Meta.Name], Slots: max(sub.Spec.Slots, 1), Identity: identityOf(sub)})
 	}
 	// Oldest first: the first of several problems with one requestID is the
 	// one planned, and a namespace over its rate keeps its earliest work.
@@ -226,7 +226,7 @@ func (s *scheduler) reconcile(ctx context.Context) error {
 		switch p.Status.Phase {
 		case "", v1.PhasePending:
 			if s.mine(ctx, p) && s.admit(ctx, p, probs, now) {
-				s.plan(ctx, p, live, g, now, spent[p.Meta.Namespace])
+				s.plan(ctx, p, subs, live, g, now, spent[p.Meta.Namespace])
 			}
 		case v1.PhaseZonePlanned:
 			if !s.mine(ctx, p) {
@@ -238,7 +238,7 @@ func (s *scheduler) reconcile(ctx context.Context) error {
 				s.update(ctx, p)
 				continue
 			}
-			s.plan(ctx, p, live, g, now, spent[p.Meta.Namespace])
+			s.plan(ctx, p, subs, live, g, now, spent[p.Meta.Namespace])
 		case v1.PhaseAwaitingApproval:
 			if p.Meta.Annotations[v1.AnnotationApproved] == "true" {
 				p.Status.Phase = v1.PhasePlanned
@@ -290,6 +290,7 @@ func (s *scheduler) learnFrom(p *kube.Problem) {
 	if effort == st.Plan.Effort {
 		s.store.Measure(st.Plan.Substrate, "joules", st.Result.DeviceJoules, st.Plan.ModelJoules)
 	}
+	s.learnMove(&st)
 }
 
 func (s *scheduler) update(ctx context.Context, p *kube.Problem) {
@@ -309,7 +310,7 @@ func (s *scheduler) reject(ctx context.Context, p *kube.Problem, msg string, rea
 	log.Printf("%s/%s rejected: %s", p.Meta.Namespace, p.Meta.Name, msg)
 }
 
-func (s *scheduler) plan(ctx context.Context, p *kube.Problem, live []*plan.Substrate, g *grid.Provider, now time.Time, spent mandate.Spent) {
+func (s *scheduler) plan(ctx context.Context, p *kube.Problem, subs []*kube.Substrate, live []*plan.Substrate, g *grid.Provider, now time.Time, spent mandate.Spent) {
 	var m *mandate.Mandate
 	if p.Spec.Mandate != "" {
 		var err error
@@ -345,9 +346,20 @@ func (s *scheduler) plan(ctx context.Context, p *kube.Problem, live []*plan.Subs
 			now = *nb
 		}
 	}
+	var data *plan.Data
+	if p.Spec.Data != nil {
+		var r *refusal
+		if live, r = afterFailedMoves(&p.Status, live); r == nil {
+			data, r = dataFor(ctx, &p.Spec, subs, now)
+		}
+		if r != nil {
+			s.reject(ctx, p, r.msg, nil, []string{r.code})
+			return
+		}
+	}
 	req := &plan.Request{ID: p.Meta.Name, Shape: shape, Quality: p.Spec.Quality, Confidence: p.Spec.Confidence, Deadline: deadline,
 		Deferrable: p.Spec.Deferrable, Policy: plan.Policy(p.Spec.Policy), Budget: p.Spec.Budget, Zones: zones,
-		Jurisdictions: p.Spec.Jurisdictions, DataZone: p.Spec.DataZone, DataBytes: p.Spec.DataBytes}
+		Jurisdictions: p.Spec.Jurisdictions, DataZone: p.Spec.DataZone, DataBytes: p.Spec.DataBytes, Data: data}
 	if len(p.Spec.Physics) > 0 {
 		req.Pin = &plan.PinAlgorithm{}
 		for _, x := range p.Spec.Physics {

@@ -53,10 +53,65 @@ type Request struct {
 	Zones      []string  `json:"zones,omitempty"` // allowed zones; empty = any
 	// Jurisdictions under which the operator of a substrate may fall;
 	// empty = any. Sovereignty is a constraint, not a preference (P11).
-	Jurisdictions []string      `json:"jurisdictions,omitempty"`
-	DataZone      string        `json:"dataZone,omitempty"`
-	DataBytes     float64       `json:"dataBytes,omitempty"`
-	Pin           *PinAlgorithm `json:"pin,omitempty"` // fix algorithm/physics (baselines, tests)
+	Jurisdictions []string `json:"jurisdictions,omitempty"`
+	DataZone      string   `json:"dataZone,omitempty"`
+	DataBytes     float64  `json:"dataBytes,omitempty"`
+	// Data is the input dataset named by its content and held by an
+	// identity. When set it replaces DataZone and DataBytes: the data is
+	// in the holder's zone, and every candidate on another substrate
+	// carries a move step from the holder.
+	Data *Data         `json:"data,omitempty"`
+	Pin  *PinAlgorithm `json:"pin,omitempty"` // fix algorithm/physics (baselines, tests)
+}
+
+// Data is a content-addressed dataset and the substrate that holds it.
+type Data struct {
+	Digest string  `json:"digest"`
+	Bytes  float64 `json:"bytes"`
+	// Holder is the identity address of the substrate holding the data,
+	// HolderSubstrate its name and Zone its zone.
+	Holder          string `json:"holder"`
+	HolderSubstrate string `json:"holderSubstrate"`
+	Zone            string `json:"zone"`
+	// Jurisdictions the data may be sent to, as the holder's policy states
+	// them; empty means the request's jurisdictions. The receiver's operator
+	// and every jurisdiction of the path must be among them, which is the
+	// rule the holder applies when it serves the data (identity.AllowSend).
+	Jurisdictions []string `json:"jurisdictions,omitempty"`
+}
+
+// Move is the step of a plan that brings the data to the substrate: the
+// destination fetches it from the holder by identity, checks its digest,
+// and only then computes.
+type Move struct {
+	// From and To are identity addresses; the substrates are named for
+	// people and logs.
+	From          string `json:"from"`
+	FromSubstrate string `json:"fromSubstrate"`
+	To            string `json:"to"`
+	ToSubstrate   string `json:"toSubstrate"`
+	Digest        string `json:"digest"`
+	// Link is the declared link used, empty when none is declared.
+	Link    string  `json:"link,omitempty"`
+	Bytes   float64 `json:"bytes"`
+	Joules  float64 `json:"joules"`
+	Seconds float64 `json:"seconds"`
+	// ModelSeconds is the link's raw prediction, before any learned
+	// correction: the feedback loop compares measured moves with it.
+	ModelSeconds float64 `json:"modelSeconds,omitempty"`
+	// Start is the earliest time the move begins. It is chosen so that the
+	// data arrives when the work is planned to start, and is never before
+	// the time of planning.
+	Start time.Time `json:"start"`
+}
+
+// LinkKey names a link in the learned corrections; empty for an undeclared
+// path, which has no speed to correct.
+func LinkKey(link string) string {
+	if link == "" {
+		return ""
+	}
+	return "link:" + link
 }
 
 // PinAlgorithm restricts the search.
@@ -81,6 +136,9 @@ type Substrate struct {
 	// everything from now until it ends.
 	Reserved []Interval `json:"-"`
 	Slots    int        `json:"-"`
+	// Identity is the substrate's identity address (package identity), the
+	// destination of a move; empty when it has none.
+	Identity string `json:"identity,omitempty"`
 }
 
 // Link is a network path between two zones (or within one, From == To).
@@ -218,6 +276,9 @@ type Candidate struct {
 	Link        string  `json:"link,omitempty"`
 	MoveJoules  float64 `json:"moveJoules,omitempty"`
 	MoveSeconds float64 `json:"moveSeconds,omitempty"`
+	// Move is the data movement step, present when the request names its
+	// data by content and the substrate is not the holder.
+	Move *Move `json:"move,omitempty"`
 }
 
 // Finish is when the run is predicted to end.
@@ -322,27 +383,14 @@ func Plan(env *Env, r *Request) (*Decision, error) {
 				// Moving data costs energy in the networks between the zones;
 				// it is charged at the mean intensity of source and
 				// destination, not at the destination's alone.
-				var moveJ, moveS float64
+				mv, ok := env.move(r, s, reject)
+				if !ok {
+					continue
+				}
+				moveJ, moveS, link := mv.joules, mv.seconds, mv.link
 				var src *grid.Series
-				var link Link
-				if r.DataBytes > 0 {
-					l, ok := env.route(r.DataZone, s.Zone)
-					if !ok {
-						reject(reason.NoLink, "%s: no link from %s to %s", s.Name, r.DataZone, s.Zone)
-						continue
-					}
-					if bad := l.Forbidden(r.Jurisdictions); bad != "" {
-						reject(reason.JurisdictionNotAllowed, "%s: the path %s crosses jurisdiction %s", s.Name, l.Name, bad)
-						continue
-					}
-					link = l
-					moveJ = r.DataBytes * l.JPerByte
-					if l.BytesPerSecond > 0 {
-						moveS = r.DataBytes/l.BytesPerSecond + l.LatencySeconds
-					}
-					if r.DataZone != "" && r.DataZone != s.Zone {
-						src, _ = env.Grid.Zone(r.DataZone)
-					}
+				if mv.from != "" && mv.from != s.Zone && moveJ > 0 {
+					src, _ = env.Grid.Zone(mv.from)
 				}
 				dur := time.Duration(secs * float64(time.Second))
 				// The work cannot start before its data has arrived.
@@ -390,6 +438,14 @@ func Plan(env *Env, r *Request) (*Decision, error) {
 					c := Candidate{Substrate: s.Name, Zone: s.Zone, Physics: s.Model.Physics, Algorithm: a.Name, Effort: e.Name,
 						Start: st, Seconds: secs, Joules: joules + moveJ, GCO2: gco2, EUR: eur, PQuality: pq, QualityN: n, CI: ci,
 						ModelSeconds: cost.Seconds, ModelJoules: cost.Joules, MoveJoules: moveJ, MoveSeconds: moveS, Link: link.Name}
+					if mv.step {
+						ms := st.Add(-time.Duration(moveS * float64(time.Second)))
+						if ms.Before(env.Now) {
+							ms = env.Now
+						}
+						c.Move = &Move{From: r.Data.Holder, FromSubstrate: r.Data.HolderSubstrate, To: s.Identity, ToSubstrate: s.Name,
+							Digest: r.Data.Digest, Link: link.Name, Bytes: r.Data.Bytes, Joules: moveJ, Seconds: moveS, ModelSeconds: mv.modelSeconds, Start: ms}
+					}
 					if !withinBudget(r.Budget, c) {
 						reject(reason.BudgetExceeded, "%s %s/%s: over budget", s.Name, a.Name, e.Name)
 						continue
@@ -414,6 +470,65 @@ func Plan(env *Env, r *Request) (*Decision, error) {
 	d.Chosen = &best
 	d.Pareto = pareto(cands)
 	return d, nil
+}
+
+// movement is the price of bringing a request's data to a substrate.
+type movement struct {
+	link            Link
+	from            string // zone the data comes from
+	joules, seconds float64
+	modelSeconds    float64
+	step            bool // a content-addressed move the destination executes
+}
+
+// move prices bringing the request's data to s, or reports (through
+// reject) why it cannot be brought. Data named by content moves from its
+// holder under the holder's rule: the receiver's jurisdiction and every
+// jurisdiction of the path must be allowed for the data, and the path must
+// stay within the request's jurisdictions too. Data on the substrate that
+// holds it does not move.
+func (env *Env) move(r *Request, s *Substrate, reject func(code, format string, a ...any)) (movement, bool) {
+	from, bytes := r.DataZone, r.DataBytes
+	var dataJur []string
+	if d := r.Data; d != nil {
+		if s.Name == d.HolderSubstrate {
+			return movement{}, true
+		}
+		from, bytes, dataJur = d.Zone, d.Bytes, d.Jurisdictions
+		if len(dataJur) == 0 {
+			dataJur = r.Jurisdictions
+		}
+		if len(dataJur) > 0 && !contains(dataJur, s.Jurisdiction) {
+			reject(reason.JurisdictionNotAllowed, "%s: the data may not be sent to jurisdiction %q", s.Name, s.Jurisdiction)
+			return movement{}, false
+		}
+		if s.Identity == "" {
+			reject(reason.NoLink, "%s: no identity to receive the data", s.Name)
+			return movement{}, false
+		}
+	} else if bytes <= 0 {
+		return movement{}, true
+	}
+	l, ok := env.route(from, s.Zone)
+	if !ok {
+		reject(reason.NoLink, "%s: no link from %s to %s", s.Name, from, s.Zone)
+		return movement{}, false
+	}
+	for _, allowed := range [][]string{r.Jurisdictions, dataJur} {
+		if bad := l.Forbidden(allowed); bad != "" {
+			reject(reason.JurisdictionNotAllowed, "%s: the path %s crosses jurisdiction %s", s.Name, l.Name, bad)
+			return movement{}, false
+		}
+	}
+	m := movement{link: l, from: from, joules: bytes * l.JPerByte, step: r.Data != nil}
+	if l.BytesPerSecond > 0 {
+		m.modelSeconds = bytes/l.BytesPerSecond + l.LatencySeconds
+		m.seconds = m.modelSeconds
+		if k := LinkKey(l.Name); k != "" && env.Learn != nil {
+			m.seconds *= env.Learn.Correct(k, "seconds")
+		}
+	}
+	return m, true
 }
 
 func withinBudget(b Budget, c Candidate) bool {

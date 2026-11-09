@@ -59,18 +59,14 @@ func (a *agent) directory() identity.Directory {
 	})
 }
 
-// identityServer serves the files of -objects under the agent's identity.
-func (a *agent) identityServer(priv ed25519.PrivateKey) (*identity.Server, string) {
-	dir := *objectsDir
-	if dir == "" {
-		dir = filepath.Join(*stateDir, "objects")
-	}
+// ownServer serves the files of -objects under the agent's identity, by
+// name and by content digest.
+func (a *agent) ownServer(priv ed25519.PrivateKey) (*identity.Server, string) {
+	dir := objectsPath()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		log.Fatal(err)
 	}
-	return &identity.Server{Key: priv, Zone: *zone, Resolver: &identity.Resolver{Dir: a.directory()},
-		Store: identity.DirStore{Dir: dir, Jurisdictions: splitList(*objectJur)},
-		Links: a.c.ListLinks, Logf: log.Printf}, dir
+	return a.identityServer(priv, *zone, identity.DirStore{Dir: dir, Jurisdictions: splitList(*objectJur)}), dir
 }
 
 // serveIdentity starts the endpoints asked for by -listen and -relay and
@@ -79,7 +75,7 @@ func (a *agent) serveIdentity(priv ed25519.PrivateKey) []v1.Endpoint {
 	if *listen == "" && !*relayOn {
 		return nil
 	}
-	srv, dir := a.identityServer(priv)
+	srv, dir := a.ownServer(priv)
 	var eps []v1.Endpoint
 	if *listen != "" {
 		eps = append(eps, a.listenDirect(srv, dir))
@@ -142,7 +138,7 @@ func (a *agent) sendOnce(ctx context.Context, priv ed25519.PrivateKey) error {
 	if err != nil {
 		return err
 	}
-	srv, _ := a.identityServer(priv)
+	srv, _ := a.ownServer(priv)
 	mb := a.mailbox()
 	b, err := srv.SendBundle(ctx, mb, to, name, *sendTTL)
 	if err != nil {
@@ -227,4 +223,12 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// identityServer is the identity endpoint of a substrate in a zone,
+// serving store under the path policy of the declared links. Objects are
+// served by name and by content digest alike.
+func (a *agent) identityServer(priv ed25519.PrivateKey, zone string, store identity.Store) *identity.Server {
+	return &identity.Server{Key: priv, Zone: zone, Resolver: &identity.Resolver{Dir: a.directory()},
+		Store: store, Links: a.c.ListLinks, Logf: log.Printf}
 }

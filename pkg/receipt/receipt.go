@@ -30,6 +30,11 @@ type Receipt struct {
 	Effort         string `json:"effort"`
 	Code           string `json:"code"` // build of the agent
 	Seed           uint64 `json:"seed"`
+	// DataDigest is the content address of the input dataset the agent
+	// checked before computing, when the problem named one.
+	DataDigest string `json:"dataDigest,omitempty"`
+	// Move is how the dataset reached this substrate, when it had to.
+	Move *Move `json:"move,omitempty"`
 	// On what.
 	Substrate string `json:"substrate"`
 	Physics   string `json:"physics"`
@@ -60,6 +65,21 @@ type Receipt struct {
 	// key, hex.
 	Key       string `json:"key"`
 	Signature string `json:"signature,omitempty"`
+}
+
+// Move records the transfer of a problem's dataset to the substrate that
+// computed: from which identity, over which link, how many bytes and how
+// long it really took. The digest was checked before the data was used.
+type Move struct {
+	From    string    `json:"from"` // identity address of the holder
+	To      string    `json:"to"`   // identity address of the receiver
+	Link    string    `json:"link,omitempty"`
+	Via     string    `json:"via,omitempty"` // transport: https or api-relay
+	Digest  string    `json:"digest"`
+	Bytes   int64     `json:"bytes"`
+	Seconds float64   `json:"seconds"`
+	Started time.Time `json:"started"`
+	Retries int       `json:"retries,omitempty"`
 }
 
 // body is the canonical form that is hashed and signed: the receipt with an

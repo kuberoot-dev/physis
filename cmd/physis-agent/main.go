@@ -81,6 +81,11 @@ type agent struct {
 	endpoints []v1.Endpoint
 	// box key of the identity and its signature, published likewise.
 	boxKey, boxKeySig string
+	// priv is the identity key when it is in the agent (not in a device
+	// core); moves of spec.data fetch with it.
+	priv ed25519.PrivateKey
+	// fetchBackoff is the pause between attempts of a move (0: default).
+	fetchBackoff time.Duration
 }
 
 // pending is a finished run whose report has not reached the API server.
@@ -134,6 +139,7 @@ func main() {
 			seq, head = cur.Status.ChainSeq, cur.Status.ChainHead
 		}
 		a.signer = receipt.NewSigner(priv, seq, head)
+		a.priv = priv
 		if *fetchAddr != "" {
 			if err := a.fetchOnce(ctx, priv); err != nil {
 				log.Fatal(err)
@@ -268,7 +274,7 @@ func (a *agent) tick(ctx context.Context) {
 	}
 	now := time.Now().UTC()
 	for _, p := range probs {
-		if p.Status.Phase != v1.PhasePlanned || p.Spec.DryRun || p.Status.Plan == nil || p.Status.Plan.Substrate != *name || p.Status.Plan.Start.After(now) {
+		if p.Status.Phase != v1.PhasePlanned || p.Spec.DryRun || p.Status.Plan == nil || p.Status.Plan.Substrate != *name || claimAt(&p.Status).After(now) {
 			continue
 		}
 		select {
@@ -339,7 +345,22 @@ func hostname() string { h, _ := os.Hostname(); return h }
 
 func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 	pl := p.Status.Plan
-	in, err := a.loader.Load(p.Spec.Instance, a.best)
+	// The data first: a problem that names its dataset by content is
+	// computed only on bytes that match the digest, moved here if the plan
+	// says so. A failed move returns the work to the pool.
+	var data []byte
+	var moved *receipt.Move
+	if p.Spec.Data != nil {
+		var err error
+		if data, moved, err = a.obtainData(ctx, p); err != nil {
+			a.returnToPool(ctx, p, err)
+			return
+		}
+		if err := waitUntil(ctx, pl.Start); err != nil {
+			return
+		}
+	}
+	in, err := a.loader.LoadData(p.Spec.Instance, data, a.best)
 	if err != nil {
 		a.fail(ctx, p, err)
 		return
@@ -381,7 +402,11 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 		Substrate: *name, Physics: *physics, Emulated: a.model.Emulated, Zone: *zone,
 		ResultDigest: res.ResultDigest, Quality: res.Quality, Value: res.Value,
 		Started: started, Finished: finished, SpinUpdates: res.Ops.SpinUpdates, MACs: res.Ops.MACs,
-		DeviceSeconds: res.Device.Seconds, DeviceJoules: res.Device.Joules, HostCPUSeconds: res.HostCPUSeconds, EnergySource: "model"}
+		DeviceSeconds: res.Device.Seconds, DeviceJoules: res.Device.Joules, HostCPUSeconds: res.HostCPUSeconds, EnergySource: "model",
+		Move: moved}
+	if p.Spec.Data != nil {
+		r.DataDigest = p.Spec.Data.Digest
+	}
 	a.mu.Lock()
 	if s := a.grid; s != nil {
 		d := time.Duration(res.Device.Seconds * float64(time.Second))
@@ -394,6 +419,9 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 	a.signer.Sign(&r)
 	pend := pending{Namespace: p.Meta.Namespace, Problem: p.Meta.Name, Receipt: r,
 		Result: v1.Result{Quality: res.Quality, Value: res.Value, ResultDigest: res.ResultDigest, Receipt: receiptName(p.Meta.Name, r.Seq), DeviceJoules: res.Device.Joules, GCO2: r.GCO2, Effort: effortIfChanged(effort, pl.Effort)}}
+	if moved != nil {
+		pend.Result.MoveBytes, pend.Result.MoveSeconds = moved.Bytes, moved.Seconds
+	}
 	a.outbox = append(a.outbox, pend)
 	a.saveOutboxLocked()
 	a.mu.Unlock()

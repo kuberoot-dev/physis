@@ -53,6 +53,11 @@ type Fetched struct {
 	Failures             []error
 }
 
+// ErrDigestMismatch is returned when the bytes received are not the ones
+// their digest names: the peer serves other content under the name, or
+// the object changed during the transfer.
+var ErrDigestMismatch = errors.New("identity: content does not match its digest")
+
 // ErrNoEndpoint is returned when the identity has no endpoint the client
 // can use.
 var ErrNoEndpoint = errors.New("identity: no usable endpoint")
@@ -93,8 +98,10 @@ func (c *Client) viaRelayInto(ctx context.Context, f *Fetched, rec Record, name 
 	if err != nil {
 		return true, err
 	}
+	// The digest is pinned either by FetchDigest or by the direct chunks
+	// already received; the unsealed bytes must be that content.
 	if f.Digest != "" && Digest(data) != f.Digest {
-		return true, fmt.Errorf("identity: %s changed during the transfer", name)
+		return true, fmt.Errorf("%w: %s through the relay is %s, expected %s", ErrDigestMismatch, name, Digest(data), f.Digest)
 	}
 	f.Data, f.Digest, f.Via = data, Digest(data), v1.TransportRelay
 	return true, nil
@@ -109,6 +116,25 @@ func (c *Client) viaRelayInto(ctx context.Context, f *Fetched, rec Record, name 
 // has. The result is checked against the content digest the peer
 // announced at the first chunk.
 func (c *Client) Fetch(ctx context.Context, from ID, name string) (*Fetched, error) {
+	return c.fetch(ctx, from, name, "")
+}
+
+// FetchDigest gets the object whose content is digest from an identity:
+// content addressing end to end. The digest is the name asked for, it is
+// pinned from the first byte (a peer announcing other content fails at
+// once, before the transfer), and the whole result is checked against it,
+// so bytes that are not the named content are never returned. A mismatch
+// is ErrDigestMismatch.
+func (c *Client) FetchDigest(ctx context.Context, from ID, digest string) (*Fetched, error) {
+	if !IsDigest(digest) {
+		return nil, fmt.Errorf("identity: %q is not a content digest (sha256:<64 hex>)", digest)
+	}
+	return c.fetch(ctx, from, digest, digest)
+}
+
+// fetch gets name from an identity; want, when set, is the digest the
+// content must have.
+func (c *Client) fetch(ctx context.Context, from ID, name, want string) (*Fetched, error) {
 	c.defaults()
 	tc, err := clientTLS(c.Key, from)
 	if err != nil {
@@ -118,7 +144,7 @@ func (c *Client) Fetch(ctx context.Context, from ID, name string) (*Fetched, err
 	defer tr.CloseIdleConnections()
 	hc := &http.Client{Transport: tr}
 
-	f := &Fetched{}
+	f := &Fetched{Digest: want}
 	var rec Record
 	total := int64(-1)
 	for total < 0 || int64(len(f.Data)) < total {
@@ -191,7 +217,7 @@ func (c *Client) Fetch(ctx context.Context, from ID, name string) (*Fetched, err
 		}
 	}
 	if Digest(f.Data) != f.Digest {
-		return nil, fmt.Errorf("identity: %s does not match its digest %s", name, f.Digest)
+		return nil, fmt.Errorf("%w: %s, expected %s", ErrDigestMismatch, name, f.Digest)
 	}
 	return f, nil
 }
@@ -218,6 +244,9 @@ func (c *Client) chunk(ctx context.Context, hc *http.Client, addr, name string, 
 	etag := strings.Trim(resp.Header.Get("ETag"), `"`)
 	switch resp.StatusCode {
 	case http.StatusPartialContent:
+		if digest != "" && etag != digest {
+			return nil, 0, "", permanent{fmt.Errorf("%w: %s is announced as %s, expected %s", ErrDigestMismatch, name, etag, digest)}
+		}
 		size, err := rangeTotal(resp.Header.Get("Content-Range"))
 		if err != nil {
 			return nil, 0, "", err
@@ -228,8 +257,11 @@ func (c *Client) chunk(ctx context.Context, hc *http.Client, addr, name string, 
 		}
 		return body, size, etag, nil
 	case http.StatusOK:
-		if offset > 0 || (digest != "" && etag != digest) {
-			return nil, 0, "", permanent{fmt.Errorf("identity: %s changed during the transfer", name)}
+		if offset > 0 {
+			return nil, 0, "", permanent{fmt.Errorf("%w: %s changed during the transfer", ErrDigestMismatch, name)}
+		}
+		if digest != "" && etag != digest {
+			return nil, 0, "", permanent{fmt.Errorf("%w: %s is announced as %s, expected %s", ErrDigestMismatch, name, etag, digest)}
 		}
 		body, err := io.ReadAll(resp.Body)
 		if err != nil {

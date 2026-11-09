@@ -43,6 +43,19 @@ const (
 	// RateLimited: the namespace submitted more new problems than the
 	// scheduler admits per window; retry later, under a new name.
 	RateLimited = "RateLimited"
+	// DataUnavailable: the identity named as the holder of spec.data does
+	// not resolve to a live substrate, or the receiver does not have the
+	// data it was planned to hold.
+	DataUnavailable = "DataUnavailable"
+	// MoveRefused: the holder refused to send the data to the receiver
+	// (its policy, by the receiver's authenticated identity).
+	MoveRefused = "MoveRefused"
+	// MoveFailed: the move did not complete (holder unreachable, transfer
+	// broken, receiver unable to fetch).
+	MoveFailed = "MoveFailed"
+	// DataCorrupt: the bytes the holder served do not match spec.data's
+	// digest; they were not used.
+	DataCorrupt = "DataCorrupt"
 )
 
 // Descriptions explains every code in one line, for tool schemas and docs.
@@ -60,12 +73,17 @@ var Descriptions = map[string]string{
 	MandateDenied:          "the mandate is valid but does not admit this plan",
 	Duplicate:              "another problem in the namespace has the same requestID (see status.duplicateOf)",
 	RateLimited:            "too many new problems from this namespace; retry later",
+	DataUnavailable:        "the holder of the data is not a live substrate, or the data is not where it was planned",
+	MoveRefused:            "the holder refused to send the data to the receiver",
+	MoveFailed:             "moving the data to the receiver did not complete",
+	DataCorrupt:            "the data served does not match its digest and was not used",
 }
 
 // All lists the codes in a stable order.
 func All() []string {
 	return []string{ZoneNotAllowed, JurisdictionNotAllowed, BudgetExceeded, QualityUnreachable, DeadlineTooShort,
-		NoLink, GridUnavailable, NoSubstrates, InvalidRequest, MandateInvalid, MandateDenied, Duplicate, RateLimited}
+		NoLink, GridUnavailable, NoSubstrates, InvalidRequest, MandateInvalid, MandateDenied, Duplicate, RateLimited,
+		DataUnavailable, MoveRefused, MoveFailed, DataCorrupt}
 }
 
 // Add appends code to codes unless it is already there, keeping the order in

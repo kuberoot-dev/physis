@@ -121,7 +121,12 @@ type ProblemSpec struct {
 	Jurisdictions   []string    `json:"jurisdictions,omitempty"`
 	DataZone        string      `json:"dataZone,omitempty"`
 	DataBytes       float64     `json:"dataBytes,omitempty"`
-	Mandate         string      `json:"mandate,omitempty"`
+	// Data names the input dataset by its content and the identity that
+	// holds it. It is the successor of DataZone and DataBytes: when set,
+	// those may be left empty, and if given they must agree with it (the
+	// holder's zone, Data.Bytes).
+	Data    *DataRef `json:"data,omitempty"`
+	Mandate string   `json:"mandate,omitempty"`
 	// Physics restricts the substrates to these physics (empty = any).
 	Physics []string `json:"physics,omitempty"`
 	// DryRun asks for a plan and its alternatives without running (P14).
@@ -133,6 +138,25 @@ type ProblemSpec struct {
 	// Duplicate and status.duplicateOf naming it. Dry runs, and problems
 	// rejected as Duplicate or RateLimited, do not hold a RequestID.
 	RequestID string `json:"requestID,omitempty"`
+}
+
+// DataRef names a dataset by what it is rather than where it is.
+type DataRef struct {
+	// Digest is the content address, "sha256:" and 64 lowercase hex
+	// digits. The agent that uses the data checks the bytes against it
+	// first; bytes that do not match fail the move, never the computation.
+	Digest string `json:"digest"`
+	// Bytes is the size of the dataset; the planner prices the move with it.
+	Bytes int64 `json:"bytes"`
+	// Holder is the identity address (physis:...) of the substrate that
+	// holds the data. The planner learns its zone and jurisdiction by
+	// resolving it; a move is a fetch from this identity, under its policy.
+	Holder string `json:"holder"`
+	// Jurisdictions the data may be sent to, as the holder's policy states
+	// them (empty: spec.jurisdictions). The planner orders no move the
+	// holder would refuse; if the holder is stricter than declared, the
+	// move fails with MoveRefused and the receiver is not planned again.
+	Jurisdictions []string `json:"jurisdictions,omitempty"`
 }
 
 // Phases of a problem.
@@ -178,6 +202,25 @@ type ProblemStatus struct {
 	ClaimedAt *time.Time `json:"claimedAt,omitempty"`
 	Result    *Result    `json:"result,omitempty"`
 	Message   string     `json:"message,omitempty"`
+	// MoveFailures are the moves of spec.data that failed, newest last.
+	// The scheduler does not plan a move again to a receiver the holder
+	// refused, gives up on data the holder serves corrupted, and gives up
+	// after MaxMoveFailures.
+	MoveFailures []MoveFailure `json:"moveFailures,omitempty"`
+}
+
+// MaxMoveFailures is how many failed moves a problem survives before the
+// scheduler rejects it.
+const MaxMoveFailures = 3
+
+// MoveFailure records one failed move.
+type MoveFailure struct {
+	// Substrate is the receiver that tried, Holder the identity it asked.
+	Substrate string    `json:"substrate"`
+	Holder    string    `json:"holder"`
+	Code      string    `json:"code"`
+	Message   string    `json:"message"`
+	At        time.Time `json:"at"`
 }
 
 // Result of a finished problem.
@@ -191,6 +234,10 @@ type Result struct {
 	// Effort is set when the agent ran another effort than planned (the
 	// local level of planning raised it).
 	Effort string `json:"effort,omitempty"`
+	// MoveBytes and MoveSeconds are what moving spec.data really took (see
+	// the receipt's move); the scheduler learns the link's speed from them.
+	MoveBytes   int64   `json:"moveBytes,omitempty"`
+	MoveSeconds float64 `json:"moveSeconds,omitempty"`
 }
 
 // ReceiptSpec is the signed record (P9); see package receipt.
