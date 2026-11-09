@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -274,9 +275,9 @@ func TestKeepRenewsAtHalfLife(t *testing.T) {
 	ca := newCA(t, td)
 	sid, _ := SubstrateID(td, identity.Of(key(t)))
 	src := NewSource()
-	n := 0
+	var n atomic.Int32
 	fetch := func(context.Context) (*x509svid.SVID, *x509bundle.Bundle, error) {
-		n++
+		n.Add(1)
 		return issue(t, ca, sid, 2*time.Second+30*time.Second), ca.Bundle(), nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -285,11 +286,11 @@ func TestKeepRenewsAtHalfLife(t *testing.T) {
 	// NotBefore is 30 s in the past, so half the life is already gone
 	// after one second of the 2 s left: a renewal comes within ~1 s.
 	deadline := time.Now().Add(5 * time.Second)
-	for n < 2 && time.Now().Before(deadline) {
+	for n.Load() < 2 && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
-	if n < 2 {
-		t.Fatalf("renewed %d times", n-1)
+	if n.Load() < 2 {
+		t.Fatalf("renewed %d times", n.Load()-1)
 	}
 	cancel()
 	<-done
