@@ -43,9 +43,10 @@ status:
   - {transport: https, address: 10.0.3.7:7443}
 ```
 
-Two transports are defined: `https`, the agent's own listener, and
-`api-relay`, meaning reachable through sealed messages kept by the API
-server (see "The relay"). Next to the key, every agent that holds its key
+The transports are `https`, the agent's own listener, `api-relay`, meaning
+reachable through sealed messages kept by the API server (see "The
+relay"), and, when the agent runs with `-transports`, `quic`, `mptcp` and
+`homa` (see "Transport by context"). Next to the key, every agent that holds its key
 publishes a box key for sealing:
 
 ```yaml
@@ -486,6 +487,127 @@ receipt with `return` (from, to, link, digest, bytes, seconds, and
 in the mailbox until `-return-ttl` and is pumped further by the agent. A
 return that cannot be sent is logged; it never fails the computation.
 
+### Transport by context
+
+A transfer between identities is no longer tied to one wire. The protocol
+stays the same (ranged reads of a named or content-addressed object, the
+digest announced at the first chunk, resume from any offset), and four
+transports carry it (`pkg/identity/transport.go`):
+
+| Transport | Wire | Identity |
+|---|---|---|
+| `https` | HTTP/1.1 over TLS 1.3 over TCP, as before | the TLS certificate key is the identity key |
+| `mptcp` | the same on a socket with Multipath TCP requested (`net.Dialer.SetMultipathTCP`, `net.ListenConfig.SetMultipathTCP`) | as `https` |
+| `quic` | HTTP/3 over QUIC (quic-go), one QUIC stream per chunk | TLS 1.3 inside QUIC with the same identity certificate on both sides, ALPN `h3`, no session tickets, 0-RTT refused (`DialAddr`, `Allow0RTT: false`) |
+| `homa` | the Homa kernel transport, one RPC per chunk (at most 960 KiB, Homa's message limit is 1,000,000 bytes) | a message session (`rpc.go`), below |
+
+An MPTCP connection reports whether the kernel actually negotiated
+Multipath TCP (`(*net.TCPConn).MultipathTCP`): the result says `mptcp` only
+then and `https` when the connection came up as plain TCP, with the
+requested transport in `Fetched.Asked`. The MPTCP listener counts accepted
+connections of each kind (`Listener.Conns`). Go implements MPTCP only on
+Linux; elsewhere `MPTCP().Available()` says so and selection skips it.
+
+**Homa** carries messages, not a byte stream, so TLS cannot run on it, and
+Homa has no encryption or identity of its own. A Homa transfer therefore
+runs a small session of its own. The caller sends its identity, the
+identity it wants, a fresh X25519 key, a nonce and the time, signed with
+its identity key; the callee checks the signature and that the time is
+within two minutes, and answers with its own fresh X25519 key and a session
+number, signed over everything both sides sent. Both derive one AES-256-GCM
+key with HKDF-SHA256 from the X25519 secret, salted with a hash of the
+exchange. Every chunk is then one sealed request and one sealed response,
+numbered; the number is the GCM nonce with the direction, and the callee
+refuses a number it has seen. Refusals by policy travel sealed. Session
+keys are ephemeral, so this channel has forward secrecy. The socket
+binding (`homa_linux.go`, linux/amd64 and linux/arm64) follows the UAPI
+`homa.h` of HomaModule: `socket(AF_INET6, SOCK_DGRAM, IPPROTO_HOMA=146)`,
+a receive region registered with `SO_HOMA_RCVBUF`, `SO_HOMA_SERVER` on
+servers, `sendmsg` with `homa_sendmsg_args` in `msg_control` (with
+`msg_controllen` 0, which Homa requires) and `HOMA_SENDMSG_PRIVATE` so that
+a response is awaited by its RPC id, and `recvmsg` with `homa_recvmsg_args`,
+returning the receive pages on the next call. `HomaAvailable` opens a Homa
+socket to see whether the protocol exists; where it does not, the
+transport is unavailable, the agent does not publish it, and selection
+skips it with the reason. Homa servers need a port below 32768.
+
+**Publishing.** With `-transports quic,mptcp,homa` the agent starts the
+extra transports on the port of `-listen` (QUIC on UDP, Homa on its own
+port space, MPTCP on the TCP socket itself, which still accepts plain TCP)
+and publishes only those that started:
+
+```yaml
+status:
+  endpoints:
+  - {transport: https, address: 10.0.3.7:7443}
+  - {transport: mptcp, address: 10.0.3.7:7443, paths: 2}
+  - {transport: quic, address: 10.0.3.7:7443}
+  - {transport: homa, address: 10.0.3.7:7443}
+```
+
+`paths` (new, optional) is how many network paths the substrate has:
+`-paths`, or the count of up interfaces with a routable address.
+
+**Selection** (`Choose`, `choose.go`) orders the transports per transfer
+from what both sides offer and where they are:
+
+- inside one data centre (the same zone, or zones joined by a declared
+  link with latency under 0.5 ms): `homa` when both sides have it, then
+  `mptcp` when both have several paths, then `https`, then `quic`;
+- between zones: `mptcp` when both have several paths, then `quic`, then
+  `https`; `homa` is never used between sites;
+- when the locality is unknown (the fetching side has no zone): `https`
+  first, as before.
+
+A transport the fetching host cannot use (`Available`) and one the peer does
+not publish are skipped, and the reason string says so, for example
+`between zones FR and DE: quic, then https (skipped mptcp: one path (here
+1, peer 1); homa: for use inside one data centre only)`. A failing
+transport is demoted for the rest of the fetch: the client re-resolves and
+continues from the last byte on the next transport; `Fetched.Fallbacks`
+lists the transports that failed, `Fetched.Reason` the choice, `Fetched.Via`
+the transport actually used. The chunked move of a plan step (`FetchInto`)
+uses the same selection over the HTTP transports (`https`, `mptcp`, `quic`),
+since manifests are served over HTTP; `Moved.Via` and `Moved.Reason` carry
+the result, and the receipt's `move.via` takes the new values.
+
+**What ran where.** The unit and end-to-end tests below ran on macOS (Go
+1.26.5, darwin/arm64), where MPTCP and Homa are unavailable and their
+fallbacks are what is exercised, and on two Ubuntu 24.04 VMs (lnx1, lnx2;
+4 vCPU, MTU 1400 on a cluster network) first on Linux 6.8 and then on
+6.17.0 with HomaModule (main, commit 5cb0ec2) built and loaded, where
+`TestMPTCPNegotiated` and `TestHomaLoopback` ran instead of being skipped.
+HomaModule does not build against 6.8. The measurements
+(`hack/transport-bench.sh`, raw output in `results/transport-lnx.txt`) fetch
+one object chunk by chunk, one chunk at a time, so every chunk costs at
+least one round trip; they compare the transports under this protocol, not
+the transports' best throughput. In MB/s, three or five rounds each:
+
+| Path | https | mptcp | quic | homa |
+|---|---|---|---|---|
+| lnx2 loopback, 32 MiB | 31–42 | 24–33 | 34–37 | 33–35 |
+| veth pair, 1 ms each way, 8 MiB | 33–41 | 39–60 | 49–59 | 25–30 |
+| veth, 25 ms each way | 4.0–5.3 | 8.0–8.9 | 6.3–6.7 | 2.9–3.0 |
+| veth, 25 ms and 1 % loss each way | 0.6–0.8 | 0.4–1.7 | 0.7–0.9 | 2.8–2.9 |
+| veth, 80 ms and 2 % loss each way | 0.1 | 0.1 | 0.2 | fails |
+| lnx1 → lnx2, 0.5–1.2 ms RTT, 32 MiB | 17–26 | 23–31 | 17–22 | 1.3–1.4 (TCP hijacking, below) |
+
+Homa times out at 160 ms of round trip even without loss: its timers are
+made for a data centre, which is why selection never uses it between
+sites. With 1 % loss at 50 ms round trip it kept its rate while the TCP
+and QUIC transfers lost five to ten times theirs. Between the two VMs
+native Homa packets (IP protocol 146) leave lnx1 and never reach lnx2:
+the cluster network passes only the usual protocols. With Homa's TCP
+hijacking (`net.homa.hijack_tcp=1`, Homa packets dressed as TCP segments)
+they pass, but with heavy resends (the client sent over 100,000 RESEND
+packets per core) and 1.3 MB/s; the cause was not taken further, and
+hijacking was turned off again after the run. MPTCP was negotiated on
+every Linux run, but over one path: neither VM has a second interface, and
+no MPTCP path-manager endpoints were configured, so aggregation and
+survival of a lost path were not exercised. quic-go could not raise the
+UDP receive buffer (`net.core.rmem_max` left at its default), which limits
+QUIC here.
+
 ### In the agent
 
 Off by default: without `-listen` the agent opens no port and publishes no
@@ -504,6 +626,8 @@ endpoints, so existing stands and the conformance suite are unchanged.
 | `-chunks dir` | the chunk store that keeps moved, received and returned data by content (default `<state>/chunks`) |
 | `-migrate-objects` | import the files of `-objects` into the chunk store at start |
 | `-return-wait 30s` `-return-ttl 24h` | how long the agent waits for the acknowledgement of a result moved back, and how long the result waits in the mailbox |
+| `-transports quic,mptcp,homa` | extra transports of the identity endpoint, on the port of `-listen`; each is published only if it started here (Homa needs the module and a port below 32768, MPTCP needs Linux with `net.mptcp.enabled=1`) |
+| `-paths N` | network paths published with the `mptcp` endpoint and used by selection (default: up interfaces with a routable address) |
 
 Every agent that holds its key publishes its box key, with or without these
 flags, so that answers and bundles can be sealed to it. The mailbox is in
@@ -552,6 +676,14 @@ endpoint, and A fetched again by the same address.
   a 1 TiB object at 256 KiB chunks); chunks are hashed with SHA-256, one
   core per transfer.
 - There is no revocation besides key rotation, which retires the old key.
+- Every transport authenticates the same identity key before the first
+  byte: TLS 1.3 on TCP, MPTCP and QUIC, the signed X25519 session on Homa.
+  The Homa session is our construction, not a reviewed protocol; it is
+  tested against forged and replayed hellos, tampering in either direction,
+  replayed calls and expired sessions, not analysed formally.
+- The choice of transport is a rule over declared zones, links and path
+  counts, not a measurement of the path; it does not change during a
+  transfer except by falling back on failure.
 
 ## Tests
 
@@ -592,6 +724,21 @@ endpoint, and A fetched again by the same address.
 | `TestMoveFallsBackToAnotherHolder` (agent) | the planned holder serves corrupted bytes; the destination falls back, computes on the right bytes, the receipt records the fallback, and the destination announces the data |
 | `TestRelayOnlyHolderLargeMoveThenCompute` (agent) | a 1.5 MB dataset from a relay-only holder through Message objects on the fake API client, computed on and recorded as `api-relay` |
 | `TestResultMovedBack` (agent) | the result pushed back to the holder, committed there under the result digest, acknowledged, recorded in the receipt and the result |
+| `TestChoose` | selection: same zone with and without Homa on either side, between zones, several paths on one or both sides, MPTCP not usable here, unknown locality, a low-latency link counted as one data centre and a slow one not, an MPTCP-only endpoint used as TCP, relay only; the reason names the context and what was skipped |
+| `TestSessionsDemoteFailedTransport` | a failed transport is demoted, both failed returns to the preferred one, a single transport stays |
+| `TestQUICEndToEnd`, `TestQUICRefusesWrongPeer`, `TestQUICServerAuthenticatesCaller` | between zones QUIC is chosen and fetches five chunks; a QUIC endpoint held by another key yields `ErrWrongPeer`; over QUIC an unregistered caller and a UK receiver of EU data are refused, a missing object is `ErrNoObject` |
+| `TestTCPPreferredInZone` | inside one zone without Homa, TCP first and QUIC as fallback |
+| `TestFallbackWhenTransportFails` | QUIC dead from the start, QUIC closed mid-transfer: the fetch finishes over TCP from the byte it had and lists the fallback; everything dead fails |
+| `TestFetchIntoOverQUIC` | the chunked move of a plan step goes over QUIC between zones and, when QUIC dies after three chunks, finishes over TCP |
+| `TestMPTCPFallsBackToTCP` (not Linux) | MPTCP unavailable: skipped with the reason; forced, the connection comes up as plain TCP, reported as `https` with `mptcp` asked, the listener counts it as TCP |
+| `TestMPTCPNegotiated` (Linux with MPTCP) | both ends on loopback negotiate MPTCP, selected between zones with two paths on each side, reported as `mptcp`, counted by the listener |
+| `TestHomaUnavailableFallsBack` (no Homa) | `HomaAvailable` wraps `ErrHomaUnavailable`, `StartHoma` refuses, selection skips Homa with the reason, a client forced to try it falls back to TCP |
+| `TestHomaLoopback` (Linux with Homa) | 3 MiB over the real Homa socket binding on loopback |
+| `TestRPCSessionEndToEnd` | the Homa session over an in-memory carrier: chunks, empty object, missing object, policy refusals, a changed object |
+| `TestRPCSessionRefusesWrongPeer` | the endpoint answered by another identity, and by an impostor claiming B's identity with its own signature: `ErrWrongPeer` |
+| `TestRPCSessionTamperingAndReplay` | a changed byte in a request or an answer, a replayed call, an unknown session, a hello signed by another key, a hello replayed after the allowed skew, an expired session, malformed messages |
+| `TestRPCSessionRecoversFromLostSession`, `TestRPCSessionLimit` | the server forgets the session mid-transfer and the client opens a new one; the session table stays bounded |
+| `TestExtraTransports` (agent) | `-transports`: an unknown name refused; QUIC published, Homa and MPTCP published exactly when available |
 
 `go test ./pkg/relay` (on the client-go fake dynamic client):
 
@@ -633,10 +780,13 @@ carry the same CRDs as `deploy/crds.yaml`.
 - **Workload identities.** Only substrates have identities. Problems,
   datasets and people's mandates would need their own, and an interoperable
   form (SPIFFE IDs and SVIDs) for existing service meshes.
-- **Transport by context.** One transport exists (HTTP/1.1 over TLS 1.3
-  over TCP). QUIC between sites, RPC transports like Homa inside a data
-  centre, multipath, and the choice among them by the application's delivery
-  semantics are design.
+- **Transport by context, the rest.** The transport is chosen by locality
+  and path count; the application does not yet state delivery semantics
+  (latency-bound RPC, bulk, intermittent) for the choice to follow. MPTCP
+  over several real paths, QUIC connection migration and multipath QUIC,
+  Homa between hosts on a network that carries its packets natively, and
+  the Homa session for chunked moves (manifests) are not done or not
+  exercised; selection does not measure the path.
 - **Delay-tolerant delivery.** Ranged resume survives a break of seconds to
   minutes; bundles in the mailbox survive a recipient that is away for
   hours, up to their expiry. Bundle Protocol v7 itself (its wire format,
@@ -656,7 +806,7 @@ carry the same CRDs as `deploy/crds.yaml`.
 | 1. Addressing by identity, not by IP | Implemented for substrates: address, resolution, re-resolution after a move. Workloads and data: design |
 | 2. Link as an object with a price | Implemented earlier (`Link`, TC-17) |
 | 3. Data movement as a planned operation | Implemented for one content-addressed dataset with replicas: the plan carries a move step from the cheapest holder with fallbacks, the destination executes it by identity chunk by chunk (resumable, also through the mailbox) before computing, the digest is checked per chunk and end to end, the receipt records it, measured moves correct the link's time, and a requested return of the result is a priced step |
-| 4. Transport by context | Design |
+| 4. Transport by context | Implemented for transfers between identities: TCP, MPTCP, QUIC and Homa, each authenticating the identity key, chosen per transfer by locality and paths with a reason and fallback; run on Linux 6.8 and 6.17 with HomaModule. Choice by the application's delivery semantics: design |
 | 5. Policy by purpose and jurisdiction | Implemented in the planner and now also at the sending agent, by authenticated identity |
 | 6. Mutual authentication by default | Implemented on the identity channel (TLS 1.3 with identity keys; relay messages sealed to the recipient and signed by the sender); the rest of the cluster network is unchanged |
 | 7. No global flat address space | Partly: the identity channel needs only that the endpoint be reachable, or the API server for the relay; the cluster's own pod network stays as it is |
