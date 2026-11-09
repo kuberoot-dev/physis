@@ -1,0 +1,286 @@
+# physis-netd on two Linux machines, 2026-11-09T23:39:33Z
+# A=lnx1 (10.244.19.48, pods 10.200.1.0/24)  B=lnx2 (10.244.19.49, pods 10.200.2.0/24)
+# Linux 6.17.0-42-generic
+nftables v1.0.9 (Old Doc Yak #3)
+# identity web: physis:txzij2sslehyxw4qcfe3s7qh3ihxx5dmza2cppnjxy4neyimzlcthfy
+# identity client-eu: physis:tfelekxnb4nxcbevay5zbnbyekjntgjchrquophhlvn44evxvgzgn4y
+# identity client-uk: physis:ehwhvcncmgp7fhwpvmei2y2prntofvyw75xjmtgnoyuvat5ygckkwuy
+# pods: web-0 10.200.1.2, anon 10.200.1.3 (on lnx1); client-eu 10.200.2.2, client-uk 10.200.2.3 (on lnx2)
+# CNI ADD result of web-0: {"cniVersion":"1.1.0","interfaces":[{"name":"phvc682cca7e12"},{"mac":"4a:13:b5:76:64:8d","mtu":1420,"name":"eth0","sandbox":"/var/run/netns/pnet-web"}],"ips":[{"address":"10.200.1.2/32","gateway":"169.254.1.1","interface":1}],"routes":[{"dst":"0.0.0.0/0","gw":"169.254.1.1"}]}
+# node-a: identity physis:kkcdjyjcmie5skuwxhfd3iqecgqj47n275bfcr3xsezjcdetixc2p3a publicKeyHex 528434e1226209d92a96b9ca3da20411a09e7dbaff425147779132910c9345c5 boxKey 999b9dc5fc4f3610a9bed589b4275779113c87262af0b9cb7f7677582f97c376 boxKeySignature 1d25cfc23dc35ae1b805e00313f6f924ed7ce01238c01dc41791cad0c9da5f02b2916a4e6de79283193a9c4e6402dc4d3a83abd3b9072e74c550ae7443ea6303 wireguard mZudxfxPNhCpvtWJtCdXeRE8hyYq8LnLf3Z3WC+Xw3Y= 
+# node-b: identity physis:zjltpl5kstf32sdn6wfmjio3rdh44lqtwx6vdeb4nd2cjb5ehmxjwwi publicKeyHex ca5737afaa94cbbd486df58ac4a1db88cfce2e13b5fd51903c68f42487a43b2e boxKey 78cf8185640836db979bd1237169a07ec110f1a85fe93f1b4f115af70f0daf3a boxKeySignature 1e39df69f54adf340f80066d9580d2de7cae2c334d68cb4e1b7147adc884f5f336e64fc137ed159ae71a42bc46bc6e58e6396c0aee4675616e6ec06483f0c303 wireguard eM+BhWQINtuXm9EjcWmgfsEQ8ahf6T8bTxFa9w8Nrzo= 
+# tunnel on lnx1: 2026/11/09 23:41:39.786743 tunnel physis-wg: userspace WireGuard 2026/11/09 23:41:39.815090 tunnel peers: [node-b=10.244.19.49:51820] 
+
+## 1. no policy
+PASS pod to pod across machines (client-eu on lnx2 -> web-0 on lnx1): got 'web-0'
+PASS ClusterIP 10.201.0.20 (EndpointSlice) from lnx2: got 'web-0'
+PASS identity service 10.201.0.21 from lnx2: got 'web-0'
+PASS identity service from client-uk (no policy yet): got 'web-0'
+PASS NodePort 10.244.19.48:30081 from host lnx2: got 'anon'
+    22: physis-wg: <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> mtu 1420 qdisc fq_codel state UNKNOWN mode DEFAULT group default qlen 500
+        link/none  promiscuity 0  allmulti 0 minmtu 68 maxmtu 65535 
+        tun type tun pi off vnet_hdr on persist off addrgenmode random numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 65536 tso_max_segs 65535 gro_max_size 65536 
+PASS the tunnel is a TUN device served by wireguard-go in physis-netd
+
+## 2. web's identity under policy {"jurisdictions":["EU"]}
+PASS EU client admitted: got 'web-0'
+PASS UK client refused (jurisdiction UK): refused
+PASS UK client refused on the pod address too: refused
+PASS anonymous pod refused (same machine): refused
+    table inet physis {
+    	chain in-cneg2hcaxx {
+    		ip saddr @peers-cneg2hcaxx return
+    		counter packets 6 bytes 360 drop comment "identity not admitted, anonymous peers refused"
+    	}
+    }
+PASS client-uk forging client-eu's address: refused
+PASS forged packets dropped at the source check (0 -> 3)
+
+## 3. the identity moves: web-0 on lnx1 goes, web-1 on lnx2 takes the identity
+# web-1 10.200.2.4 on lnx2
+PASS identity service 10.201.0.21 follows the identity to lnx2: got 'web-1'
+PASS from lnx1's anonymous pod it is refused by the policy that moved with it: refused
+PASS UK client still refused: refused
+PASS ClusterIP 10.201.0.20 still points at the old address (its EndpointSlice did not move): refused
+
+## 4. CNI CHECK, GC, DEL
+PASS CHECK client-eu
+PASS CHECK fails when the host side is gone: {    "code": 999,    "msg": "datapath: host side phv18890485cd4: Link not found"}
+# after GC on lnx2 (client-eu not valid): addresses in use: 10.200.2.3 10.200.2.4 
+PASS GC released client-eu's address
+PASS DEL twice
+# VERSION: {"cniVersion":"1.1.0","supportedVersions":["1.0.0","1.1.0"]}
+
+## rules on lnx2
+    table inet physis {
+    	set bound {
+    		type ipv4_addr
+    		elements = { 10.200.2.3, 10.200.2.4 }
+    	}
+    
+    	set id-cneg2hcaxx {
+    		type ipv4_addr
+    		elements = { 10.200.2.4 }
+    	}
+    
+    	set peers-cneg2hcaxx {
+    		type ipv4_addr
+    		elements = { 10.200.2.4 }
+    	}
+    
+    	chain sources {
+    		type filter hook prerouting priority raw; policy accept;
+    		iifname "phv*" jump pod-sources
+    		ip saddr 10.200.0.0/16 iifname != { "lo", "physis-wg" } counter packets 0 bytes 0 drop comment "pod-range source from outside the tunnel"
+    	}
+    
+    	chain pod-sources {
+    		iifname "phvedc4a0bbef8" ip saddr 10.200.2.3 accept comment "demo/client-uk"
+    		iifname "phvacb3f626561" ip saddr 10.200.2.4 accept comment "demo/web-1"
+    		counter packets 0 bytes 0 drop
+    	}
+    
+    	chain nat-prerouting {
+    		type nat hook prerouting priority dstnat; policy accept;
+    		jump services
+    	}
+    
+    	chain nat-output {
+    		type nat hook output priority dstnat; policy accept;
+    		jump services
+    	}
+    
+    	chain nat-postrouting {
+    		type nat hook postrouting priority srcnat; policy accept;
+    		meta mark & 0x00004000 == 0x00004000 masquerade
+    		ip saddr 10.200.0.0/16 ip daddr != 10.200.0.0/16 masquerade comment "pods leaving the pod network"
+    	}
+    
+    	chain services {
+    		ip daddr 10.201.0.22 tcp dport 80 jump svc-2emoa7x7e3 comment "demo/anon-np:http/tcp"
+    		ip daddr 10.201.0.21 tcp dport 80 jump svc-nvf42mitff comment "demo/web-id:http/tcp -> physis:txzij2sslehy"
+    		ip daddr 10.201.0.20 tcp dport 80 jump svc-m4daw2lcjt comment "demo/web:http/tcp"
+    		fib daddr type local ip daddr != 127.0.0.0/8 jump nodeports
+    	}
+    
+    	chain nodeports {
+    		tcp dport 30081 meta mark set meta mark | 0x00004000 jump svc-2emoa7x7e3 comment "demo/anon-np:http/tcp"
+    	}
+    
+    	chain svc-2emoa7x7e3 {
+    		jump ep-agjn7e3ztk
+    	}
+    
+    	chain ep-agjn7e3ztk {
+    		ip saddr 10.200.1.3 meta mark set meta mark | 0x00004000 comment "hairpin"
+    		meta l4proto tcp dnat ip to 10.200.1.3:8080
+    	}
+    
+    	chain svc-nvf42mitff {
+    		jump ep-ceovaibzxx
+    	}
+    
+    	chain ep-ceovaibzxx {
+    		ip saddr 10.200.2.4 meta mark set meta mark | 0x00004000 comment "hairpin"
+    		meta l4proto tcp dnat ip to 10.200.2.4:8080
+    	}
+    
+    	chain svc-m4daw2lcjt {
+    		jump ep-mee6hviv7j
+    	}
+    
+    	chain ep-mee6hviv7j {
+    		ip saddr 10.200.1.2 meta mark set meta mark | 0x00004000 comment "hairpin"
+    		meta l4proto tcp dnat ip to 10.200.1.2:8080
+    	}
+    
+    	chain filter-input {
+    		type filter hook input priority filter; policy accept;
+    		ct state new jump no-endpoints
+    	}
+    
+    	chain filter-output {
+    		type filter hook output priority filter; policy accept;
+    		ct state new jump no-endpoints
+    	}
+    
+    	chain filter-forward {
+    		type filter hook forward priority filter; policy accept;
+    		ct state established,related accept
+    		jump no-endpoints
+    		jump identity-policy
+    	}
+    
+    	chain no-endpoints {
+    	}
+    
+    	chain identity-policy {
+    		ip daddr @id-cneg2hcaxx jump in-cneg2hcaxx comment "physis:txzij2sslehyxw4qcfe3s7qh3ihxx5dmza2cppnjxy4neyimzlcthfy"
+    		ip saddr @id-cneg2hcaxx jump out-cneg2hcaxx comment "physis:txzij2sslehyxw4qcfe3s7qh3ihxx5dmza2cppnjxy4neyimzlcthfy"
+    	}
+    
+    	chain in-cneg2hcaxx {
+    		ip saddr @peers-cneg2hcaxx return
+    		counter packets 0 bytes 0 drop comment "identity not admitted, anonymous peers refused"
+    	}
+    
+    	chain out-cneg2hcaxx {
+    		ip daddr @peers-cneg2hcaxx return
+    		counter packets 0 bytes 0 drop comment "identity not admitted, anonymous peers refused"
+    	}
+    }
+## status on lnx2
+    {
+      "node": "node-b",
+      "identity": "physis:zjltpl5kstf32sdn6wfmjio3rdh44lqtwx6vdeb4nd2cjb5ehmxjwwi",
+      "tunnel": "userspace",
+      "bindings": [
+        {
+          "ip": "10.200.1.3",
+          "namespace": "demo",
+          "pod": "anon",
+          "node": "node-a",
+          "ready": true,
+          "bound": false
+        },
+        {
+          "ip": "10.200.2.3",
+          "namespace": "demo",
+          "pod": "client-uk",
+          "node": "node-b",
+          "ready": true,
+          "bound": true,
+          "identity": "physis:ehwhvcncmgp7fhwpvmei2y2prntofvyw75xjmtgnoyuvat5ygckkwuy",
+          "hostVeth": "phvedc4a0bbef8"
+        },
+        {
+          "ip": "10.200.2.4",
+          "namespace": "demo",
+          "pod": "web-1",
+          "node": "node-b",
+          "ready": true,
+          "bound": true,
+          "identity": "physis:txzij2sslehyxw4qcfe3s7qh3ihxx5dmza2cppnjxy4neyimzlcthfy",
+          "policy": "{\"jurisdictions\":[\"EU\"]}",
+          "hostVeth": "phvacb3f626561"
+        }
+      ],
+      "services": [
+        {
+          "key": "demo/anon-np:http/tcp",
+          "clusterIPs": [
+            "10.201.0.22"
+          ],
+          "port": 80,
+          "nodePort": 30081,
+          "endpoints": [
+            {
+              "IP": "10.200.1.3",
+              "Port": 8080
+            }
+          ]
+        },
+        {
+          "key": "demo/web-id:http/tcp",
+          "clusterIPs": [
+            "10.201.0.21"
+          ],
+          "port": 80,
+          "endpoints": [
+            {
+              "IP": "10.200.2.4",
+              "Port": 8080
+            }
+          ],
+          "identities": [
+            "physis:txzij2sslehyxw4qcfe3s7qh3ihxx5dmza2cppnjxy4neyimzlcthfy"
+          ]
+        },
+        {
+          "key": "demo/web:http/tcp",
+          "clusterIPs": [
+            "10.201.0.20"
+          ],
+          "port": 80,
+          "endpoints": [
+            {
+              "IP": "10.200.1.2",
+              "Port": 8080
+            }
+          ]
+        }
+      ],
+      "policies": [
+        {
+          "Identity": "physis:txzij2sslehyxw4qcfe3s7qh3ihxx5dmza2cppnjxy4neyimzlcthfy",
+          "Addresses": [
+            "10.200.2.4"
+          ],
+          "Peers": [
+            "10.200.2.4"
+          ],
+          "Anonymous": false,
+          "Refused": [
+            {
+              "Peer": "physis:ehwhvcncmgp7fhwpvmei2y2prntofvyw75xjmtgnoyuvat5ygckkwuy",
+              "Reason": "identity: refused by policy: physis:ehwhvcncmgp7 (substrate client-uk) is under jurisdiction \"UK\", the data allows [EU]"
+            }
+          ],
+          "Conflict": ""
+        }
+      ],
+      "peers": [
+        "node-a physis:kkcdjyjcmie5skuwxhfd3iqecgqj47n275bfcr3xsezjcdetixc2p3a 10.244.19.48:51820 [10.200.1.0/24]"
+      ],
+      "problems": null,
+      "generated": "2026-11-09T23:44:01.761823447Z"
+    }## daemon log on lnx1
+    2026/11/09 23:41:39.679167 node node-a identity physis:kkcdjyjcmie5skuwxhfd3iqecgqj47n275bfcr3xsezjcdetixc2p3a
+    2026/11/09 23:41:39.786743 tunnel physis-wg: userspace WireGuard
+    2026/11/09 23:41:39.813252 rules applied: 4 bindings, 3 service ports, 0 policies
+    2026/11/09 23:41:39.815090 tunnel peers: [node-b=10.244.19.49:51820]
+    2026/11/09 23:42:11.697536 rules applied: 4 bindings, 3 service ports, 1 policies
+    2026/11/09 23:42:57.704147 rules applied: 3 bindings, 3 service ports, 0 policies
+    2026/11/09 23:43:13.696033 rules applied: 4 bindings, 3 service ports, 1 policies
+
+# 0 failure(s)

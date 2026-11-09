@@ -1,0 +1,81 @@
+# physis networking e2e, 2026-11-09T23:53:34Z, nodes vm-instance-lnx1 and vm-instance-lnx2
+NAME               STATUS   ROLES           AGE     VERSION        INTERNAL-IP    EXTERNAL-IP   OS-IMAGE             KERNEL-VERSION              CONTAINER-RUNTIME
+vm-instance-lnx1   Ready    control-plane   8m51s   v1.37.2+k3s1   10.244.19.48   <none>        Ubuntu 24.04.5 LTS   6.17.0-42-generic (amd64)   containerd://2.3.7-k3s1
+vm-instance-lnx2   Ready    <none>          8m37s   v1.37.2+k3s1   10.244.19.49   <none>        Ubuntu 24.04.5 LTS   6.17.0-42-generic (amd64)   containerd://2.3.7-k3s1
+NAME        READY   STATUS    RESTARTS   AGE   IP           NODE               NOMINATED NODE   READINESS GATES
+client-eu   1/1     Running   0          6s    10.42.1.5    vm-instance-lnx2   <none>           <none>
+client-uk   1/1     Running   0          4s    10.42.1.6    vm-instance-lnx2   <none>           <none>
+web-0       1/1     Running   0          8s    10.42.0.28   vm-instance-lnx1   <none>           <none>
+
+## 1. no policy
+PASS pod to pod across nodes: got 'web-0'
+PASS ClusterIP Service web: got 'web-0'
+PASS the Service by its DNS name: got 'web-0'
+PASS identity service web-id (10.43.226.22): got 'web-0'
+PASS substrate-selector service eu-substrates: got 'web-0'
+
+## 2. the identity moves to vm-instance-lnx2
+PASS web-id keeps its ClusterIP 10.43.226.22
+PASS identity service follows the identity to web-1 on vm-instance-lnx2: got 'web-1'
+
+## 3. policy {"jurisdictions":["EU"]} on the identity
+PASS EU client admitted: got 'web-2'
+PASS UK client refused: refused
+
+## nodes
+vm-instance-lnx1 10.42.0.0/24 {"body":"eyJub2RlIjoidm0taW5zdGFuY2UtbG54MSIsImlkZW50aXR5IjoicGh5c2lzOm1zNnlpaWp0d2J3dGhyaHlib2xqeTNuZ2h0Nm9kazJsb3I2aXY3eTJ1b2NjemxjZGVkNnd4M2EiLCJlbmRwb2ludCI6IjEwLjI0NC4xOS40ODo1MTgyMCIsInBvZENJRFIiOiIxMC40Mi4wLjAvMjQiLCJib3hLZXkiOiJlNGFhMTc1MzFhMGUyN2ZlNThlOTM2ZTIwNmMxMmFlNzIxMmRlYTc2ZDNhYTkwMTdkNWJjMDBlYzhmMTQ4MjZhIiwiYm94S2V5U2lnbmF0dXJlIjoiNDhhNTNmMDljNzE0ZTM1NTlhZGYzZjYxYjEzMDU5YmQxMmViN2FhMmIzMzk0Njg4Y2FiZDI2N2YyYzZjZGQyMjkyZDNlNjU5MzdmN2FhYzQ4MGI5NzJmNTEwZWFlZjA5OGMzN2EzN2YzMjNhYWEzZDE0NDM2N2EzZTAwMzEyMGYiLCJpc3N1ZWQiOiIyMDI2LTExLTA5VDIzOjQ3OjEyWiJ9","signature":"XOcghIWYYDaqZPXMQlpO1qdls9A+iqwUqA8jcmHFNAwbKgCMS5U7cA7kmH9lI1yX13Zi1WF1UYvMKkbFQdNWDQ=="}
+vm-instance-lnx2 10.42.1.0/24 {"body":"eyJub2RlIjoidm0taW5zdGFuY2UtbG54MiIsImlkZW50aXR5IjoicGh5c2lzOnJ1anE3bW54Y3hpYTQ3cTRscmNkd3RlamtzcXc2bjM1a3FlbXMza2Rmc2R3ZDY0NXV6Zm1yaHEiLCJlbmRwb2ludCI6IjEwLjI0NC4xOS40OTo1MTgyMCIsInBvZENJRFIiOiIxMC40Mi4xLjAvMjQiLCJib3hLZXkiOiIyOGY0OWYyZTgxZjgzMzNiNGQwMjhhYTRhODViYjkyM2FjMDc4NTM0OTA2MmJiYWZkMmNmZmRjMGEwZjU5MjU2IiwiYm94S2V5U2lnbmF0dXJlIjoiM2ExZTMxY2FmZjFkMzg4MjI5YTVmYTc2YWZmZjEzNjk3MjU0ZDAyY2I2MjNhY2FmMjBkNjhkNTQ2MWZkNTU3ZWRkMmNkMDI3NjRkNWRhOTVmNGJiNGRkMTkwZmE0ZDNiNGViNzQ2ZGJiMDNkM2NhNzk1NmU2ODJlMjdjZDJkMGYiLCJpc3N1ZWQiOiIyMDI2LTExLTA5VDIzOjQ3OjI5WiJ9","signature":"8lyPHD42nootXpbVfDBEpcZBLgNyNCF/ubZGrIbSJZ5b7vPAdj1nLSZzzztL7MthybU7AXCfwS0iqNDRff1NDg=="}
+# 0 failure(s)
+
+## stand: hack/physis-net-k3s.sh up (k3s version v1.37.2+k3s1 (f6973cb8); --flannel-backend=none --disable-kube-proxy --disable-network-policy; physis-netd as a systemd unit on each machine, physis-cni in /opt/cni/bin)
+## physis-netd log on lnx1 (rules-applied lines left out)
+    2026/11/09 23:48:37.387252 tunnel physis-wg: kernel WireGuard
+    2026/11/09 23:48:37.400365 tunnel peers: [vm-instance-lnx2=10.244.19.49:51820]
+    Stopping physis-netd.service - /usr/local/bin/physis-netd run -node vm-instance-lnx1 -node-ip 10.244.19.48 -kubeconfig /etc/physis-netd/kubeconfig -cluster-cidr 10.42.0.0/16 -cni-conf-dir /etc/cni/net.d...
+    physis-netd.service: Deactivated successfully.
+    Stopped physis-netd.service - /usr/local/bin/physis-netd run -node vm-instance-lnx1 -node-ip 10.244.19.48 -kubeconfig /etc/physis-netd/kubeconfig -cluster-cidr 10.42.0.0/16 -cni-conf-dir /etc/cni/net.d.
+    Started physis-netd.service - /usr/local/bin/physis-netd run -node vm-instance-lnx1 -node-ip 10.244.19.48 -kubeconfig /etc/physis-netd/kubeconfig -cluster-cidr 10.42.0.0/16 -cni-conf-dir /etc/cni/net.d.
+    2026/11/09 23:50:55.039395 node vm-instance-lnx1 identity physis:ms6yiijtwbwthrhyboljy3nght6odk2lor6iv7y2uocczlcded6wx3a
+    2026/11/09 23:50:55.046032 released 10.42.0.10 of kube-system/coredns-577d995dff-ld4jd: its network namespace /var/run/netns/cni-967e55d5-657b-6c4b-a786-982982309e5b is gone (<nil>)
+    2026/11/09 23:50:55.046809 released 10.42.0.11 of kube-system/local-path-provisioner-56c6584955-mvk56: its network namespace /var/run/netns/cni-9a5bf6a6-09e7-c0a7-571d-ece49e8bf416 is gone (<nil>)
+    2026/11/09 23:50:55.047642 released 10.42.0.12 of kube-system/helm-install-gateway-api-crd-b6rkn: its network namespace /var/run/netns/cni-35331d4c-74cd-1a95-5e1b-a1d0c1efcd22 is gone (<nil>)
+    2026/11/09 23:50:55.048417 released 10.42.0.13 of kube-system/coredns-577d995dff-ld4jd: its network namespace /var/run/netns/cni-23add4d8-1a33-7d89-5fe1-27a1ea0e5ffa is gone (<nil>)
+    2026/11/09 23:50:55.049158 released 10.42.0.14 of kube-system/helm-install-gateway-api-crd-b6rkn: its network namespace /var/run/netns/cni-b8dbc039-9896-dc8e-6b6d-416e190ea95a is gone (<nil>)
+    2026/11/09 23:50:55.049835 released 10.42.0.15 of kube-system/local-path-provisioner-56c6584955-mvk56: its network namespace /var/run/netns/cni-ea12df4e-33cd-bb0e-74f2-d644aee0f302 is gone (<nil>)
+    2026/11/09 23:50:55.050519 released 10.42.0.16 of kube-system/coredns-577d995dff-ld4jd: its network namespace /var/run/netns/cni-8595646d-f700-3105-5af4-65eeb97ac634 is gone (<nil>)
+    2026/11/09 23:50:55.051149 released 10.42.0.17 of kube-system/helm-install-gateway-api-crd-b6rkn: its network namespace /var/run/netns/cni-72cd46e6-14a1-f093-c846-dd32abb83539 is gone (<nil>)
+    2026/11/09 23:50:55.051746 released 10.42.0.18 of kube-system/local-path-provisioner-56c6584955-mvk56: its network namespace /var/run/netns/cni-538e9f96-87c4-5940-bdb4-5244567a3dd1 is gone (<nil>)
+    2026/11/09 23:50:55.052334 released 10.42.0.19 of kube-system/coredns-577d995dff-ld4jd: its network namespace /var/run/netns/cni-40dd3b62-9985-ce18-4e85-2d9d43d84494 is gone (<nil>)
+    2026/11/09 23:50:55.052885 released 10.42.0.2 of kube-system/local-path-provisioner-56c6584955-mvk56: its network namespace /var/run/netns/cni-d2d19164-b749-c6f3-d6c9-56cfc65698f4 is gone (<nil>)
+    2026/11/09 23:50:55.053434 released 10.42.0.20 of kube-system/helm-install-gateway-api-crd-b6rkn: its network namespace /var/run/netns/cni-f6a491b2-85e3-0af3-5ed8-141c37febde5 is gone (<nil>)
+    2026/11/09 23:50:55.053899 released 10.42.0.21 of kube-system/local-path-provisioner-56c6584955-mvk56: its network namespace /var/run/netns/cni-c4f504bb-fec7-50f3-e3b2-aad8864b7554 is gone (<nil>)
+    2026/11/09 23:50:55.054437 released 10.42.0.22 of kube-system/coredns-577d995dff-ld4jd: its network namespace /var/run/netns/cni-986e8efe-1077-eaef-dad2-9df705dd297d is gone (<nil>)
+    2026/11/09 23:50:55.054880 released 10.42.0.3 of kube-system/helm-install-gateway-api-crd-b6rkn: its network namespace /var/run/netns/cni-e9ba6366-cac2-07eb-9fef-1b6d1be6b44c is gone (<nil>)
+    2026/11/09 23:50:55.055336 released 10.42.0.4 of kube-system/coredns-577d995dff-ld4jd: its network namespace /var/run/netns/cni-4a731062-8767-560d-ae3f-283c93ca1bc9 is gone (<nil>)
+    2026/11/09 23:50:55.055795 released 10.42.0.5 of kube-system/helm-install-gateway-api-crd-b6rkn: its network namespace /var/run/netns/cni-dc2fd1cc-ab76-c16d-6910-dc7d52dda7af is gone (<nil>)
+    2026/11/09 23:50:55.056207 released 10.42.0.6 of kube-system/coredns-577d995dff-ld4jd: its network namespace /var/run/netns/cni-f3cd3049-4dfe-4bc4-dde0-ad270e91a757 is gone (<nil>)
+    2026/11/09 23:50:55.056487 released 10.42.0.7 of kube-system/local-path-provisioner-56c6584955-mvk56: its network namespace /var/run/netns/cni-7b4e956e-9334-3181-5cc8-f2592c0a0dc9 is gone (<nil>)
+    2026/11/09 23:50:55.056760 released 10.42.0.8 of kube-system/helm-install-gateway-api-crd-b6rkn: its network namespace /var/run/netns/cni-9c4aa8ff-5a58-cdd0-fa18-3f2f0fe2839e is gone (<nil>)
+    2026/11/09 23:50:55.057023 released 10.42.0.9 of kube-system/local-path-provisioner-56c6584955-mvk56: its network namespace /var/run/netns/cni-7570fa8d-59d9-2fe4-63a7-6e80bbea58d6 is gone (<nil>)
+    2026/11/09 23:50:55.057134 tunnel physis-wg: kernel WireGuard
+    2026/11/09 23:50:55.079414 tunnel peers: [vm-instance-lnx2=10.244.19.49:51820]
+## tunnel on lnx1
+    interface: physis-wg
+      public key: 5KoXUxoOJ/5Y6TbiBsEq5yEt6nbTqpAX1bwA7I8Ugmo=
+      private key: (hidden)
+      listening port: 51820
+    
+    peer: KPSfLoH4MztNAoqkqFu5I6wHhTSQYruv0s/9wKD1klY=
+      endpoint: 10.244.19.49:51820
+      allowed ips: 10.42.1.0/24
+      latest handshake: 1 minute, 22 seconds ago
+      transfer: 10.49 KiB received, 13.68 KiB sent
+      persistent keepalive: every 25 seconds
+## nftables tables on lnx1 (no kube-proxy table)
+    table ip mangle
+    table ip filter
+    table ip6 mangle
+    table ip nat
+    table ip6 nat
+    table ip6 filter
+    table inet physis
