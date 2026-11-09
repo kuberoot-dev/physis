@@ -78,6 +78,10 @@ type Data struct {
 	// and every jurisdiction of the path must be among them, which is the
 	// rule the holder applies when it serves the data (identity.AllowSend).
 	Jurisdictions []string `json:"jurisdictions,omitempty"`
+	// Resumable says the move can stop and continue where it stopped (a
+	// ranged fetch from a direct endpoint), so over a scheduled link it may
+	// be split across windows; otherwise it needs one window for all of it.
+	Resumable bool `json:"resumable,omitempty"`
 }
 
 // Move is the step of a plan that brings the data to the substrate: the
@@ -103,6 +107,14 @@ type Move struct {
 	// data arrives when the work is planned to start, and is never before
 	// the time of planning.
 	Start time.Time `json:"start"`
+	// Windows are the link's contact windows the move uses when the link
+	// is scheduled, each from when the move may run in it to its end; the
+	// destination moves only inside them. Empty for an unscheduled link.
+	Windows []Segment `json:"windows,omitempty"`
+	// WaitSeconds is how long the data waits for windows on top of the
+	// moving time; Note says which windows, for people.
+	WaitSeconds float64 `json:"waitSeconds,omitempty"`
+	Note        string  `json:"note,omitempty"`
 }
 
 // LinkKey names a link in the learned corrections; empty for an undeclared
@@ -149,6 +161,10 @@ type Link struct {
 	LatencySeconds float64  `json:"latencySeconds"`
 	BytesPerSecond float64  `json:"bytesPerSecond"`
 	Jurisdictions  []string `json:"pathJurisdictions"`
+	// Windows are the link's contact plan (window.go): when it carries
+	// data. Empty means always, outside a disruption.
+	Windows   []Window    `json:"windows,omitempty"`
+	Disrupted *Disruption `json:"disrupted,omitempty"`
 }
 
 // route finds the link for moving data from one zone to another; links are
@@ -393,8 +409,19 @@ func Plan(env *Env, r *Request) (*Decision, error) {
 					src, _ = env.Grid.Zone(mv.from)
 				}
 				dur := time.Duration(secs * float64(time.Second))
-				// The work cannot start before its data has arrived.
+				// The work cannot start before its data has arrived. Over a
+				// scheduled link the data moves only inside its windows, at
+				// the first ones that carry it.
 				earliest := env.Now.Add(time.Duration(moveS * float64(time.Second)))
+				var win *windowed
+				if mv.moves && link.Scheduled() {
+					w, ok := schedule(link, env.Now, r.Deadline, moveS, link.LatencySeconds, mv.resumable)
+					if !ok {
+						reject(reason.NoContact, "%s: %s", s.Name, w.note)
+						continue
+					}
+					win, earliest = &w, w.arrival
+				}
 				if s.BusyUntil.After(earliest) {
 					earliest = s.BusyUntil
 				}
@@ -412,6 +439,11 @@ func Plan(env *Env, r *Request) (*Decision, error) {
 					avail := s.Model.AvailableAt(float64(st.Unix()), secs)
 					st = time.Unix(int64(math.Ceil(avail)), 0).UTC()
 					if st.Add(dur).After(r.Deadline) {
+						if win != nil && !env.Now.Add(time.Duration(moveS*float64(time.Second))+dur).After(r.Deadline) {
+							// In time but for the wait: the window opens too late.
+							reject(reason.NoContact, "%s %s/%s: %s, then the work finishes after the deadline", s.Name, a.Name, e.Name, win.note)
+							continue
+						}
 						reject(reason.DeadlineTooShort, "%s %s/%s: finishes after deadline", s.Name, a.Name, e.Name)
 						continue
 					}
@@ -445,6 +477,10 @@ func Plan(env *Env, r *Request) (*Decision, error) {
 						}
 						c.Move = &Move{From: r.Data.Holder, FromSubstrate: r.Data.HolderSubstrate, To: s.Identity, ToSubstrate: s.Name,
 							Digest: r.Data.Digest, Link: link.Name, Bytes: r.Data.Bytes, Joules: moveJ, Seconds: moveS, ModelSeconds: mv.modelSeconds, Start: ms}
+						if win != nil {
+							c.Move.Start, c.Move.Windows, c.Move.Note = win.used[0].From, segments(win.used), win.note
+							c.Move.WaitSeconds = math.Max(0, win.arrival.Sub(env.Now).Seconds()-moveS)
+						}
 					}
 					if !withinBudget(r.Budget, c) {
 						reject(reason.BudgetExceeded, "%s %s/%s: over budget", s.Name, a.Name, e.Name)
@@ -479,6 +515,8 @@ type movement struct {
 	joules, seconds float64
 	modelSeconds    float64
 	step            bool // a content-addressed move the destination executes
+	moves           bool // data crosses the link at all
+	resumable       bool // the move may be split across contact windows
 }
 
 // move prices bringing the request's data to s, or reports (through
@@ -520,7 +558,7 @@ func (env *Env) move(r *Request, s *Substrate, reject func(code, format string, 
 			return movement{}, false
 		}
 	}
-	m := movement{link: l, from: from, joules: bytes * l.JPerByte, step: r.Data != nil}
+	m := movement{link: l, from: from, joules: bytes * l.JPerByte, step: r.Data != nil, moves: true, resumable: r.Data == nil || r.Data.Resumable}
 	if l.BytesPerSecond > 0 {
 		m.modelSeconds = bytes/l.BytesPerSecond + l.LatencySeconds
 		m.seconds = m.modelSeconds

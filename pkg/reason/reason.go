@@ -56,6 +56,15 @@ const (
 	// DataCorrupt: the bytes the holder served do not match spec.data's
 	// digest; they were not used.
 	DataCorrupt = "DataCorrupt"
+	// NoContact: the link the data must cross is scheduled (contact
+	// windows) or disrupted, and no window lets the data arrive in time
+	// for the deadline.
+	NoContact = "NoContact"
+	// LocationNotAttested: the problem asks for an attested jurisdiction
+	// and the substrate's declared zone is not attested by delay
+	// measurements from trusted anchors (missing, stale, refuted or
+	// inconclusive).
+	LocationNotAttested = "LocationNotAttested"
 )
 
 // Descriptions explains every code in one line, for tool schemas and docs.
@@ -77,13 +86,15 @@ var Descriptions = map[string]string{
 	MoveRefused:            "the holder refused to send the data to the receiver",
 	MoveFailed:             "moving the data to the receiver did not complete",
 	DataCorrupt:            "the data served does not match its digest and was not used",
+	NoContact:              "no contact window of the data's link lets the data arrive before the deadline",
+	LocationNotAttested:    "the substrate's declared zone is not attested by delay measurements from trusted anchors",
 }
 
 // All lists the codes in a stable order.
 func All() []string {
 	return []string{ZoneNotAllowed, JurisdictionNotAllowed, BudgetExceeded, QualityUnreachable, DeadlineTooShort,
 		NoLink, GridUnavailable, NoSubstrates, InvalidRequest, MandateInvalid, MandateDenied, Duplicate, RateLimited,
-		DataUnavailable, MoveRefused, MoveFailed, DataCorrupt}
+		DataUnavailable, MoveRefused, MoveFailed, DataCorrupt, NoContact, LocationNotAttested}
 }
 
 // Add appends code to codes unless it is already there, keeping the order in

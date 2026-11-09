@@ -71,8 +71,12 @@ func dataFor(ctx context.Context, spec *v1.ProblemSpec, subs []*kube.Substrate, 
 	if spec.DataBytes != 0 && spec.DataBytes != float64(d.Bytes) {
 		return nil, &refusal{reason.InvalidRequest, fmt.Sprintf("spec.dataBytes %g disagrees with spec.data.bytes %d", spec.DataBytes, d.Bytes)}
 	}
+	// A holder with a direct endpoint serves ranges, so a move from it can
+	// stop at the end of a contact window and continue in the next; one
+	// reachable only through the relay answers in one message.
+	_, direct := rec.Endpoint(v1.TransportHTTPS)
 	return &plan.Data{Digest: d.Digest, Bytes: float64(d.Bytes), Holder: id.String(), HolderSubstrate: rec.Substrate,
-		Zone: rec.Zone, Jurisdictions: d.Jurisdictions}, nil
+		Zone: rec.Zone, Jurisdictions: d.Jurisdictions, Resumable: direct}, nil
 }
 
 // afterFailedMoves reads the failed moves of a problem: a receiver the

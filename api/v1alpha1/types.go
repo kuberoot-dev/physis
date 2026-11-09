@@ -254,6 +254,11 @@ type LinkSpec struct {
 	BytesPerSecond    float64  `json:"bytesPerSecond,omitempty"`
 	PathJurisdictions []string `json:"pathJurisdictions,omitempty"`
 	Source            string   `json:"source"`
+	// Windows are the link's contact plan (link.go): when it carries data.
+	// Empty means always. Disrupted, when set, is a stretch in which it
+	// carries nothing whatever the plan says.
+	Windows   []LinkWindow    `json:"windows,omitempty"`
+	Disrupted *LinkDisruption `json:"disrupted,omitempty"`
 }
 
 // MessageSpec is one relayed message between identities (package identity):

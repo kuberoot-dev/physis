@@ -214,6 +214,26 @@ spec:
               bytesPerSecond: {type: number, minimum: 0}
               pathJurisdictions: {type: array, items: {type: string}}
               source: {type: string}
+              # Contact plan (docs/network.md, "Contact windows"): when the
+              # link carries data, in UTC. No windows: always.
+              windows:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    start: {type: string, format: date-time}
+                    end: {type: string, format: date-time}
+                    periodSeconds: {type: number, minimum: 1}
+                    offsetSeconds: {type: number, minimum: 0}
+                    durationSeconds: {type: number, exclusiveMinimum: true, minimum: 0}
+                    cron: {type: string}
+              disrupted:
+                type: object
+                required: [since]
+                properties:
+                  since: {type: string, format: date-time}
+                  until: {type: string, format: date-time}
+                  reason: {type: string}
 ---
 # The identity relay's mailbox (docs/network.md): one sealed, signed message
 # per object. The API server stores bytes it can neither read nor forge.

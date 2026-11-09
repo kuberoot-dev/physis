@@ -140,7 +140,7 @@ func (a *agent) sendOnce(ctx context.Context, priv ed25519.PrivateKey) error {
 	}
 	srv, _ := a.ownServer(priv)
 	mb := a.mailbox()
-	b, err := srv.SendBundle(ctx, mb, to, name, *sendTTL)
+	b, err := releaseAtWindow(ctx, srv, mb, to, name, *sendTTL)
 	if err != nil {
 		return err
 	}

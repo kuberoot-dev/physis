@@ -103,8 +103,15 @@ func (a *agent) obtainData(ctx context.Context, p *kube.Problem) ([]byte, *recei
 	// it has no direct endpoint or that endpoint does not answer.
 	c := &identity.Client{Key: a.priv, Resolver: &identity.Resolver{Dir: a.directory()}, Relay: a.mailbox(), Backoff: a.fetchBackoff}
 	started := time.Now().UTC()
-	f, err := c.FetchDigest(ctx, from, d.Digest)
-	secs := time.Since(started).Seconds()
+	var f *identity.Fetched
+	var secs float64
+	if len(mv.Windows) > 0 {
+		// A scheduled link: move only inside the planned windows.
+		f, secs, err = fetchInWindows(ctx, c, from, d.Digest, mv.Windows)
+	} else {
+		f, err = c.FetchDigest(ctx, from, d.Digest)
+		secs = time.Since(started).Seconds()
+	}
 	switch {
 	case errors.Is(err, identity.ErrDigestMismatch):
 		return nil, nil, &moveError{reason.DataCorrupt, err}
