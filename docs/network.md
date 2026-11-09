@@ -486,6 +486,177 @@ receipt with `return` (from, to, link, digest, bytes, seconds, and
 in the mailbox until `-return-ttl` and is pumped further by the agent. A
 return that cannot be sent is logged; it never fails the computation.
 
+### Pod network and services by identity
+
+`physis-netd` and `physis-cni` replace kube-proxy and the CNI on a node
+(packages `pkg/netid`, the decision, and `pkg/netid/datapath`, the
+kernel). They are a node component, like kube-proxy, outside the
+scheduling layer; physis itself still never reads Nodes.
+
+**Addresses and pods.** The plugin (CNI spec 1.0 and 1.1: ADD, DEL, CHECK,
+GC, STATUS, VERSION) gives a pod an address from the node's range
+(`Node.spec.podCIDR`, assigned by the control plane, written into the
+plugin's configuration by the daemon). The pool is a directory with a file
+per address and a lock; it hands addresses out round robin, so an address
+just released is the last to be reused. The pod gets a veth whose host
+side (`phv` and a hash, fixed MAC `ee:ee:ee:ee:ee:ee`) no other pod shares,
+its address as a /32, and a default route through `169.254.1.1`, a
+link-local gateway resolved by a permanent neighbour entry; the node routes
+the /32 to the veth. Nothing is bridged, so every packet of a pod enters
+the node through that pod's own interface. The plugin records the
+attachment (container, interface, address, host interface, pod namespace,
+name and UID) and does not talk to the API server.
+
+**Binding addresses to identities.** A pod acts as an identity when it, or
+its ServiceAccount, carries
+
+```yaml
+physis.kuberoot.dev/identity: physis:<address>
+physis.kuberoot.dev/identity-proof: <identity.SignWorkload(key, namespace, serviceAccount)>
+```
+
+The proof is the identity's signature over the namespace and the
+ServiceAccount (purpose `workload-binding`). It names no pod: whoever may
+create pods with that ServiceAccount in that namespace can mount its
+Secrets, the key among them, so a narrower proof would not narrow the
+trust. `physis-netd claim -key F -namespace NS -serviceaccount SA` prints
+the two annotations. Pods without a valid claim are anonymous. The daemon
+binds the addresses of its own pods from the plugin's records, never from
+`status.podIPs`; a record of an earlier pod of the same name (another UID)
+is anonymous. It binds other nodes' pods from their `podIPs`, and only
+inside the range the control plane assigned to the pod's node. Host-network
+pods are not bound.
+
+**Between nodes: WireGuard keyed by node identities.** Every daemon has an
+Ed25519 node key (`<state>/node.key`). Its tunnel key is the identity's box
+key, the X25519 key every physis identity derives from its seed and
+publishes signed (`identity.BoxKeyOf`, `identity.PublishBoxKey`, the key
+the relay seals to). The daemon announces itself on its Node
+(`net.physis.kuberoot.dev/announcement`): node name, identity, tunnel
+endpoint, pod range, box key with the identity's signature, all signed by
+the identity under the purpose `node-announcement`. A peer is accepted only
+if the signature verifies, the node name is the Node's, the range is the
+one the control plane assigned, the box key is signed by the identity, and
+no other node announces the same identity. The first identity seen for a
+node is pinned (`<state>/pins`); a different one later is refused until an
+operator removes the pin. Each peer's AllowedIPs is exactly its range, and
+WireGuard drops any packet whose inner source lies outside the AllowedIPs
+of the key that encrypted it: a source address in node B's range, arriving
+through the tunnel, was sent by the holder of B's key. The tunnel runs in
+the kernel when the kernel has WireGuard and in the daemon (wireguard-go
+over a TUN device) when it does not (`-tunnel auto|kernel|userspace`); the
+kuberoot kernel configuration has no WireGuard, so on kuberoot it is the
+userspace tunnel. The node keeps the first address of its range on the
+tunnel device as the source of what the node itself sends to other nodes'
+pods.
+
+**Services (the kube-proxy part).** The daemon watches Services and
+EndpointSlices and programs one nftables table, `inet physis`, replaced as
+a whole in one `nft -f` transaction. ClusterIPs and NodePorts are DNATed in
+`prerouting` and `output` (`numgen random` over the endpoints); traffic of
+a pod to itself through a Service and NodePort traffic are marked and
+masqueraded; pods leaving the pod range are masqueraded; a port with no
+endpoints is rejected. Endpoints that are not ready are skipped.
+Unsupported: session affinity, externalTrafficPolicy Local, LoadBalancer
+and external IPs, IPv6, topology hints, `hostPort`.
+
+**Identity services.** A Service annotated with
+`physis.kuberoot.dev/identity: physis:...` (several, comma-separated) or
+`physis.kuberoot.dev/substrates: <label selector>` (over the Substrates'
+labels and `substrate`, `physics`, `zone`, `jurisdiction`, `operator`) leads
+to the ready addresses those identities hold now, not to EndpointSlices.
+The Service, its name, its ClusterIP and its DNS entry stay; when the pod
+holding the identity is replaced on another node, or the substrate's key
+is rotated, the endpoints follow. `targetPort` by name is resolved per pod.
+
+**Identity policy.** An identity's pods may carry a policy:
+
+```yaml
+physis.kuberoot.dev/network-policy: '{"jurisdictions":["EU"],"allow":[...],"deny":[...],"anonymous":false}'
+```
+
+It applies to every packet to or from the identity's addresses, in both
+directions, on every node that forwards it. A peer is admitted when it is
+not denied, is in `allow` if `allow` is given, and passes
+`identity.AllowSend` with the policy's jurisdictions, the rule the planner
+and the sending agent apply to data: the peer's substrate under an allowed
+jurisdiction, and when links are declared, a link between the two zones
+whose path crosses only allowed jurisdictions. Identities no substrate
+holds have no jurisdiction and are refused by a jurisdiction policy;
+anonymous pods and everything outside the pod range are refused unless
+`anonymous` is set. An identity without a policy is open. The policy is
+compiled into nftables sets (the addresses of each identity with a policy,
+and the addresses it admits) refreshed whenever bindings change; a policy
+that does not parse, has unknown fields, or differs between the pods of one
+identity closes the identity to everyone but itself. Established
+connections continue after a policy change until they end (conntrack is
+not flushed). Host traffic of a node (kubelet probes) is not subject to
+policies.
+
+**What the node enforces, and the threat model.** In `prerouting` at raw
+priority a packet from a pod's interface must carry that pod's address,
+and a pod-range source arriving on any interface but the tunnel or
+loopback is dropped. Together with WireGuard's AllowedIPs this makes the
+binding of an address to an identity as good as the node that holds the
+pod: the local node ties each local address to one interface and one pod,
+and the tunnel ties each remote range to one node key. It does not protect
+against a node that is itself compromised: such a node can send from any
+address of its own range, and so act as any identity its pods hold; it
+cannot act as an identity held on another node. The API server is trusted
+for what it says about pods, ServiceAccounts, Services and the assignment
+of ranges, as kube-proxy trusts it; it cannot forge node announcements or
+identity claims, which need the keys. The DNS name of a Service is resolved
+by the cluster's DNS, as before. Policies decide by identity on a node's
+own account of addresses; they are not end-to-end authentication of
+the application (the identity channel's TLS is).
+
+**On two Linux machines.** `hack/physis-net-lnx-e2e.sh` runs the real
+datapath on two Ubuntu 24.04 machines (kernel 6.8, nftables 1.0.9) without
+Kubernetes: network namespaces stand in for pods, physis-cni is called as a
+runtime calls it (`CNI_COMMAND` and the configuration on stdin), and
+physis-netd reads the cluster from a YAML dump (`-state-file`). Results in
+`results/netd-lnx.txt` (kernel WireGuard) and
+`results/netd-lnx-userspace.txt` (`-tunnel userspace`, wireguard-go in the
+daemon). Every check passed in both: pod to pod across the machines through
+the tunnel, a ClusterIP from an EndpointSlice, a NodePort from the other
+machine's host, an identity service; under `{"jurisdictions":["EU"]}` the EU
+client admitted, the UK client refused on the ClusterIP and on the pod
+address, an anonymous pod on the same machine refused; a pod sending with
+its neighbour's address dropped at the source check (counter 0 to 3); the
+identity moved to a pod on the other machine and the identity service
+followed it under the same ClusterIP, with the policy moving along, while a
+ClusterIP whose EndpointSlice was not updated did not; CNI CHECK passing,
+then failing once the host side was deleted, GC releasing an attachment
+the runtime no longer lists, DEL repeated. The stand found three bugs the
+unit tests could not: systemd-udevd gave new veths a MAC of its own under
+the pod's permanent gateway entry (the host side now has a fixed MAC), the
+old veth prefix `phy` matched `physis-wg` so the source check dropped all
+tunnel traffic (`TestPrefixesDoNotOverlap`), and, as designed, pinning
+refused a node whose key had changed between two runs, until the pins were
+removed. Not run there: Kubernetes itself (kubelet, containerd, the API
+server, EndpointSlice controller, DNS), kuberoot, the distribution builder.
+
+**On a node.** `physis-netd run` flags:
+
+| Flag | Meaning |
+|---|---|
+| `-node`, `-node-ip` | node name, and the address the tunnel is announced at (default: the Node's InternalIP) |
+| `-cluster-cidr` | the cluster's pod range |
+| `-kubeconfig` | credentials (kube-proxy's on kuberoot); `-state-file F` reads a YAML dump instead, for tests without Kubernetes |
+| `-cni-conf-dir /etc/cni/net.d` | where the network list `10-physis.conflist` is written once the node has its range |
+| `-state`, `-data`, `-run` | node key and pins; the plugin's pool and records; `status.json` and the applied rules |
+| `-tunnel auto`, `-tunnel-port 51820`, `-mtu 1420` | tunnel implementation, port, MTU of pods and tunnel |
+
+`physis-netd render -f dump.yaml [-check]` prints the decision and the
+nftables script for a cluster dump (`-check` validates it with `nft -c`).
+RBAC: `deploy/net/rbac.yaml`, bound to `system:nodes` and
+`system:kube-proxy`. `hack/physis-net-distro.sh` builds a kuberoot
+distribution from the edge profile with every kube-proxy service turned
+into physis-netd (`hack/physis-net-profile.py`), physis-cni in
+`/usr/libexec/cni`, and the RBAC and CRDs as add-ons; boot it with
+`kuberoot.pod-network=none`. `hack/physis-net-e2e.sh` is the test for a
+two-node cluster.
+
 ### In the agent
 
 Off by default: without `-listen` the agent opens no port and publishes no
@@ -552,6 +723,14 @@ endpoint, and A fetched again by the same address.
   a 1 TiB object at 256 KiB chunks); chunks are hashed with SHA-256, one
   core per transfer.
 - There is no revocation besides key rotation, which retires the old key.
+- On the pod network, an address is bound to an identity by the node that
+  holds the pod (its interface, its record, the identity's signed claim),
+  and a remote range to a node by WireGuard. A compromised node can act as
+  any identity its own pods hold and cannot act as one held elsewhere. The
+  API server is trusted for pods, Services and the assignment of ranges,
+  as kube-proxy trusts it, and cannot forge announcements or claims.
+  Policies stop packets on the nodes; they do not authenticate the
+  application end to end.
 
 ## Tests
 
@@ -602,6 +781,19 @@ endpoint, and A fetched again by the same address.
 | `TestFetchThroughAPIRelay` | `Client.Fetch` through Message objects to an identity with only `api-relay`; a refusal comes back as such |
 | `TestLargeMoveThroughAPIRelay` | 12 MiB (48 messages' worth) from a relay-only holder as a stream of Message objects with a window of 4: at most 4 objects at once, none left; a move given up halfway leaves at most a window, swept at its expiry |
 
+`go test ./pkg/netid` (no root, no kernel; the decision of the pod network):
+
+| Test | What it checks |
+|---|---|
+| `TestGoldenCluster` | a cluster dump (`testdata/cluster.yaml`) to bindings, services, policies, peers and problems (`cluster.summary`), the nftables script (`cluster.nft`, accepted by `nft -c` on kernel 6.8) and the tunnel configuration (`cluster.uapi`) |
+| `TestWireGuardKeyIsTheBoxKey`, `TestWireGuardKeyMustBeSignedByTheIdentity` | the tunnel key is the published box key; two nodes agree on a secret; another identity's box key or signature is refused |
+| `TestPoolAllocates`, `TestPoolDoesNotReuseAtOnce`, `TestPoolConcurrent`, `TestPoolRetain`, `TestPoolRejects` | addresses skip network, node and broadcast; repeated ADD and DEL; exhaustion; round robin; 40 concurrent plugin processes; GC; bad ranges and owners |
+| `TestParseConf`, `TestNetworkListIsReadByThePlugin`, `TestRecords`, `TestPrefixesDoNotOverlap` | CNI configuration (versions, type, subnet, dataDir, MTU); the daemon's network list read back by the plugin; records; interface names |
+| `TestAnnouncement`, `TestPins`, `TestPeersRefuseBadAnnouncements`, `TestUAPI` | tampered body, another key's signature, a signature without the purpose, copied to another node, a range not assigned, bad endpoints, a box key the identity did not sign; pin on first sight, refusal after a restart; one identity for two nodes; the userspace tunnel's configuration |
+| `TestBindingClaims`, `TestBindingTrustsLocalRecords`, `TestBindingRejectsMalformedClaims` | claims on the pod and on the ServiceAccount; a proof for another account or namespace; an address in another node's range; host-network pods; the record wins over podIPs; an earlier pod's attachment is anonymous |
+| `TestPolicyDecide`, `TestCompileClosesOnConflict` | jurisdiction, path through a forbidden jurisdiction, unregistered and doubly claimed identities, allow and deny lists, misspelt fields; conflicting or broken policies close the identity |
+| `TestServicesFromSlices`, `TestSubstrateSelector`, `TestIdentityServiceFollowsMove`, `TestRulesetBasics` | ready endpoints, headless and empty services; selectors over substrates; the identity service and the policy follow a move under the same ClusterIP; atomic replacement, source rules, NodePort masquerade |
+
 `go test ./pkg/cas`: round trips at chunk boundaries, a 96 MiB object
 written, read and committed with a 12 MiB heap budget, a damaged chunk
 detected at that chunk, commits refused for missing chunks, a lying digest,
@@ -642,23 +834,31 @@ carry the same CRDs as `deploy/crds.yaml`.
   hours, up to their expiry. Bundle Protocol v7 itself (its wire format,
   routing through several custodians, links scheduled in advance) is
   design.
-- **Replacing kube-proxy and the CNI.** The identity endpoint runs over
-  whatever IP network the site has. Pod networking, Services and
-  NetworkPolicy are untouched; enforcement of identity policy in the
-  datapath (for example with eBPF), and the absence of a cluster-wide flat
-  address space, are design.
+- **The pod network on a real cluster.** physis-netd and physis-cni were run
+  on two Linux machines with namespaces for pods and a YAML dump for the
+  API; against a Kubernetes API server, with kubelet and containerd calling
+  the plugin, and on kuberoot (the distribution of
+  `hack/physis-net-distro.sh`, where the kernel has no WireGuard and the
+  userspace tunnel is used) they have not run yet; `hack/physis-net-e2e.sh`
+  and `hack/physis-net-k3s.sh` are the tests for that. IPv4 only; no
+  session affinity, externalTrafficPolicy Local, LoadBalancer, hostPort or
+  NetworkPolicy objects; the whole table is rewritten on every change,
+  which is fine for hundreds of services, not for tens of thousands;
+  conntrack is not flushed when a policy closes. Rotating a node's key
+  needs an operator to remove its pin. Enforcement in eBPF, and replacing
+  the cluster-wide flat address space by links between sites, are design.
 - **Proof of location.** Jurisdiction is declared, not attested.
 
 ## Relation to the article's network section
 
 | Point of the article | Status |
 |---|---|
-| 1. Addressing by identity, not by IP | Implemented for substrates: address, resolution, re-resolution after a move. Workloads and data: design |
+| 1. Addressing by identity, not by IP | Implemented for substrates: address, resolution, re-resolution after a move; with physis-netd, pods bound to identities by signed claims and Services that lead to an identity, wherever it runs. Data and mandates: design |
 | 2. Link as an object with a price | Implemented earlier (`Link`, TC-17) |
 | 3. Data movement as a planned operation | Implemented for one content-addressed dataset with replicas: the plan carries a move step from the cheapest holder with fallbacks, the destination executes it by identity chunk by chunk (resumable, also through the mailbox) before computing, the digest is checked per chunk and end to end, the receipt records it, measured moves correct the link's time, and a requested return of the result is a priced step |
 | 4. Transport by context | Design |
-| 5. Policy by purpose and jurisdiction | Implemented in the planner and now also at the sending agent, by authenticated identity |
-| 6. Mutual authentication by default | Implemented on the identity channel (TLS 1.3 with identity keys; relay messages sealed to the recipient and signed by the sender); the rest of the cluster network is unchanged |
+| 5. Policy by purpose and jurisdiction | Implemented in the planner, at the sending agent by authenticated identity, and with physis-netd on the nodes for pod traffic, by identity and jurisdiction in nftables |
+| 6. Mutual authentication by default | Implemented on the identity channel (TLS 1.3 with identity keys; relay messages sealed to the recipient and signed by the sender); with physis-netd, node to node pod traffic is WireGuard between keys bound to node identities; pod to pod it is the binding by the nodes, not mutual authentication of the workloads |
 | 7. No global flat address space | Partly: the identity channel needs only that the endpoint be reachable, or the API server for the relay; the cluster's own pod network stays as it is |
 
 The migration path the article describes, "first links and the price of
