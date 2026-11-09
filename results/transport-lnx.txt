@@ -19,10 +19,10 @@
 #     physis-tb shaped with netem on both ends (hack/transport-bench.sh --netem)
 #  6. rerun of the Homa rows of section 5 at 80 ms each way
 #  7. across hosts, lnx1 (6.8, no Homa) -> lnx2 (6.17, Homa)
-#  9. tests on lnx1 again after the second merge of main (source a57a5cc)
 #  8. across hosts, lnx1 (6.17, Homa) -> lnx2 (6.17, Homa): native Homa
 #     packets are dropped by the cluster network; with Homa's TCP hijacking
 #     (sysctl net.homa.hijack_tcp=1 on both) they pass, slowly
+#  9. tests on lnx1 again after the second merge of main (source a57a5cc)
 #
 # Every transfer is a fetch of one object in 1 MiB chunks (960 KiB on Homa),
 # one chunk at a time; the time includes connection set-up and the identity
