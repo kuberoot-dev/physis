@@ -56,7 +56,8 @@ func (a *agent) serveIdentity(priv ed25519.PrivateKey) []v1.Endpoint {
 	srv := &identity.Server{Key: priv, Zone: *zone, Resolver: &identity.Resolver{Dir: a.directory()},
 		Store: identity.DirStore{Dir: dir, Jurisdictions: splitList(*objectJur)},
 		Links: a.c.ListLinks, Logf: log.Printf}
-	ln, err := srv.Start(*listen)
+	extra := splitList(*extraTransports)
+	ln, err := startIdentity(srv, extra)
 	if err != nil {
 		log.Fatalf("identity endpoint: %v", err)
 	}
@@ -73,7 +74,7 @@ func (a *agent) serveIdentity(priv ed25519.PrivateKey) []v1.Endpoint {
 		addr = net.JoinHostPort(host, port)
 	}
 	log.Printf("identity %s serves %s on %s, published as %s", identity.Of(priv), dir, ln.Addr(), addr)
-	return []v1.Endpoint{{Transport: v1.TransportHTTPS, Address: addr}}
+	return append([]v1.Endpoint{{Transport: v1.TransportHTTPS, Address: addr}}, extraEndpoints(srv, ln, extra, addr)...)
 }
 
 // fetchOnce fetches physis:<identity>/<object> and writes it out.
@@ -86,7 +87,7 @@ func (a *agent) fetchOnce(ctx context.Context, priv ed25519.PrivateKey) error {
 	if err != nil {
 		return err
 	}
-	c := &identity.Client{Key: priv, Resolver: &identity.Resolver{Dir: a.directory()}}
+	c := &identity.Client{Key: priv, Resolver: &identity.Resolver{Dir: a.directory()}, Zone: *zone, Paths: localPaths(), Links: a.c.ListLinks}
 	f, err := c.Fetch(ctx, from, (*fetchAddr)[i+1:])
 	if err != nil {
 		return err
@@ -94,7 +95,7 @@ func (a *agent) fetchOnce(ctx context.Context, priv ed25519.PrivateKey) error {
 	for _, e := range f.Failures {
 		log.Printf("fetch: retried after: %v", e)
 	}
-	log.Printf("fetched %d bytes, %s, via %s", len(f.Data), f.Digest, f.Via)
+	log.Printf("fetched %d bytes, %s, via %s (asked %s; %s; fallbacks %v)", len(f.Data), f.Digest, f.Via, f.Asked, f.Reason, f.Fallbacks)
 	if *fetchOut != "" {
 		return os.WriteFile(*fetchOut, f.Data, 0o600)
 	}
