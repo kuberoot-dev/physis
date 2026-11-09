@@ -23,6 +23,7 @@ rules:
 - {apiGroups: [physis.kuberoot.dev], resources: [substrates, substrates/status], verbs: [get, list, watch, create, update]}
 - {apiGroups: [physis.kuberoot.dev], resources: [receipts], verbs: [create, get]}
 - {apiGroups: [physis.kuberoot.dev], resources: [links], verbs: [get, list, watch]}
+- {apiGroups: [physis.kuberoot.dev], resources: [mandates], verbs: [get]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -56,6 +57,7 @@ kind: Role
 metadata: {name: physis-agent-keys, namespace: {{ $ns }}}
 rules:
 - {apiGroups: [""], resources: [secrets], verbs: [get, create]}
+- {apiGroups: [""], resources: [configmaps], resourceNames: [principals], verbs: [get]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

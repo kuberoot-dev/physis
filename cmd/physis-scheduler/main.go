@@ -319,6 +319,9 @@ func (s *scheduler) plan(ctx context.Context, p *kube.Problem, subs []*kube.Subs
 			return
 		}
 	}
+	if !s.checkSubmission(ctx, p, m, now) {
+		return
+	}
 	shape, err := instances.Shape(p.Spec.Class, p.Spec.Instance)
 	if err != nil {
 		s.reject(ctx, p, err.Error(), nil, []string{reason.InvalidRequest})

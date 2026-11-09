@@ -347,6 +347,11 @@ func hostname() string { h, _ := os.Hostname(); return h }
 
 func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 	pl := p.Status.Plan
+	// Who asked, before anything moves or runs (identities.go).
+	wl, ok := a.checkSubmission(ctx, p)
+	if !ok {
+		return
+	}
 	// The data first: a problem that names its dataset by content is
 	// computed only on bytes that match the digest, moved here if the plan
 	// says so. A failed move returns the work to the pool.
@@ -409,6 +414,7 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 	if p.Spec.Data != nil {
 		r.DataDigest = p.Spec.Data.Digest
 	}
+	bindWorkload(&r, p, wl)
 	a.mu.Lock()
 	if s := a.grid; s != nil {
 		d := time.Duration(res.Device.Seconds * float64(time.Second))

@@ -158,6 +158,33 @@ type ProblemSpec struct {
 	// Duplicate and status.duplicateOf naming it. Dry runs, and problems
 	// rejected as Duplicate or RateLimited, do not hold a RequestID.
 	RequestID string `json:"requestID,omitempty"`
+	// Submission is the submitter's signature over the problem (package
+	// submit): the key of a person or of an agent the mandate delegates
+	// to signs the namespace, this spec without the submission, and the
+	// mandate's identity. Required when the scheduler or the agent runs
+	// with -require-signed; checked whenever present.
+	Submission *Submission `json:"submission,omitempty"`
+}
+
+// Submission is who asked for the work, provably.
+type Submission struct {
+	// Signer is the address (physis:...) of the key that signed.
+	Signer string `json:"signer"`
+	// Mandate is the identity of the mandate it was signed under,
+	// "mandate:sha256:..." (the content address of spec.mandate's object).
+	Mandate string `json:"mandate"`
+	// Signature (base64) is the signer's over the workload identity.
+	Signature string `json:"signature"`
+}
+
+// WorkloadIdentity is what the scheduler verified of a signed problem; the
+// receipt records the same.
+type WorkloadIdentity struct {
+	// ID is the workload's identity, "workload:sha256:..." over the
+	// namespace, the spec and the mandate's identity.
+	ID      string `json:"id"`
+	Signer  string `json:"signer"`
+	Mandate string `json:"mandate"`
 }
 
 // DataRef names a dataset by what it is rather than where it is.
@@ -227,6 +254,9 @@ type ProblemStatus struct {
 	// refused, gives up on data the holder serves corrupted, and gives up
 	// after MaxMoveFailures.
 	MoveFailures []MoveFailure `json:"moveFailures,omitempty"`
+	// Workload is the identity of a signed problem, once the scheduler
+	// verified its submission against the mandate.
+	Workload *WorkloadIdentity `json:"workload,omitempty"`
 }
 
 // MaxMoveFailures is how many failed moves a problem survives before the
