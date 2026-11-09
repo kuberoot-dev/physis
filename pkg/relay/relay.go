@@ -163,7 +163,13 @@ func (b *Mailbox) Sweep(ctx context.Context) (int, error) {
 	for i := range l.Items {
 		o, err := kube.Decode[v1.MessageSpec, struct{}](&l.Items[i])
 		if err != nil || !now.Before(o.Spec.Expires) {
-			if err := b.delete(ctx, l.Items[i].GetName()); err != nil {
+			err := b.delete(ctx, l.Items[i].GetName())
+			if apierrors.IsForbidden(err) {
+				// Under the mailbox policy only the recipient and the
+				// sweeper may delete a message; the others are left to them.
+				continue
+			}
+			if err != nil {
 				return n, fmt.Errorf("relay: sweep %s: %w", l.Items[i].GetName(), err)
 			}
 			n++
