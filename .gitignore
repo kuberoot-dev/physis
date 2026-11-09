@@ -7,3 +7,7 @@ data/digits/
 data/grid/
 SESSION_LOG.md
 .claude/
+/physis-scheduler
+/physis-agent
+/physis-ca
+/physis-locate
