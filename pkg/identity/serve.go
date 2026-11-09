@@ -38,10 +38,27 @@ func Digest(b []byte) string {
 	return "sha256:" + hex.EncodeToString(s[:])
 }
 
+// IsDigest reports whether s is a content address as Digest writes it:
+// "sha256:" and 64 lowercase hex digits.
+func IsDigest(s string) bool {
+	h, ok := strings.CutPrefix(s, "sha256:")
+	if !ok || len(h) != 64 {
+		return false
+	}
+	for _, c := range h {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // ErrNoObject is returned for a name the store does not hold.
 var ErrNoObject = errors.New("identity: no such object")
 
-// Store holds the objects a substrate serves.
+// Store holds the objects a substrate serves. A name that is a digest
+// (IsDigest) asks for content: an object stored under that name, or else
+// any object with that content.
 type Store interface {
 	Get(name string) (*Object, error)
 }
@@ -68,6 +85,13 @@ func (s *MemStore) Get(name string) (*Object, error) {
 	if o, ok := s.m[name]; ok {
 		return o, nil
 	}
+	if IsDigest(name) {
+		for _, o := range s.m {
+			if o.Digest() == name {
+				return o, nil
+			}
+		}
+	}
 	return nil, ErrNoObject
 }
 
@@ -84,9 +108,77 @@ func (s DirStore) Get(name string) (*Object, error) {
 	}
 	b, err := os.ReadFile(filepath.Join(s.Dir, name))
 	if err != nil {
-		return nil, ErrNoObject
+		if !IsDigest(name) {
+			return nil, ErrNoObject
+		}
+		if b, err = s.byContent(name); err != nil {
+			return nil, ErrNoObject
+		}
 	}
 	return &Object{Data: b, Jurisdictions: s.Jurisdictions}, nil
+}
+
+// digests caches the digest of a file by path, size and modification
+// time, so that asking for content does not hash the directory on every
+// ranged request.
+var digests sync.Map // path -> fileDigest
+
+type fileDigest struct {
+	size   int64
+	mod    time.Time
+	digest string
+}
+
+// byContent finds the file of the directory whose content is digest.
+func (s DirStore) byContent(digest string) ([]byte, error) {
+	entries, err := os.ReadDir(s.Dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		p := filepath.Join(s.Dir, e.Name())
+		if c, ok := digests.Load(p); ok {
+			if fd := c.(fileDigest); fd.size == info.Size() && fd.mod.Equal(info.ModTime()) && fd.digest != digest {
+				continue
+			}
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		d := Digest(b)
+		digests.Store(p, fileDigest{size: info.Size(), mod: info.ModTime(), digest: d})
+		if d == digest {
+			return b, nil
+		}
+	}
+	return nil, ErrNoObject
+}
+
+// Put stores data under its digest, so the substrate holds it by content
+// from now on. The file is written whole or not at all.
+func (s DirStore) Put(data []byte) (string, error) {
+	d := Digest(data)
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(s.Dir, ".incoming-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	return d, os.Rename(tmp.Name(), filepath.Join(s.Dir, d))
 }
 
 func validName(name string) bool {

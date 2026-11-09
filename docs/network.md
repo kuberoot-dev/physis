@@ -151,6 +151,114 @@ by its address. `identity.AllowSend` is the planner's rule for data paths
 `plan.FindLink` and `plan.Link.Forbidden` are now exported and used by both
 the planner and this policy, so the two cannot drift apart.
 
+### Data movement as a plan step
+
+A problem can now name its input dataset by content instead of by place:
+
+```yaml
+spec:
+  class: maxcut
+  instance: {gset: G22}
+  data:
+    digest: sha256:9f2c...        # 64 lowercase hex digits
+    bytes: 245760
+    holder: physis:mvmz7oylrc5w...  # identity of the substrate that holds it
+    jurisdictions: [EU]           # where the holder lets it go (optional)
+```
+
+`spec.dataZone` and `spec.dataBytes` keep working as before (priced, no
+step). With `spec.data` they may be left out; if given, they must agree with
+it (the holder's zone, `data.bytes`), or the problem is rejected as
+`InvalidRequest`.
+
+**Planning.** The scheduler resolves `holder` among the Substrate objects
+(the same `identity.Resolver` rules: unknown, retired or doubly claimed keys
+do not resolve) and requires the holder to be alive; otherwise the problem is
+rejected with `DataUnavailable`. The planner then knows the zone of the data
+and orders a move step in every candidate on another substrate:
+
+```yaml
+status:
+  plan:
+    substrate: cpu-fr
+    start: "2026-11-09T12:00:10Z"
+    move:
+      from: physis:mvmz7oylrc5w...   # holder
+      fromSubstrate: cpu-de
+      to: physis:k2x4...             # the chosen substrate's identity
+      toSubstrate: cpu-fr
+      digest: sha256:9f2c...
+      link: de-fr
+      bytes: 245760
+      joules: 1.17
+      seconds: 10.2                 # with the learned correction
+      modelSeconds: 10.0            # the link's raw prediction
+      start: "2026-11-09T12:00:00Z"  # earliest start of the move
+```
+
+On the holder itself there is no move. The move's start is the work's start
+minus the move's time, never before the planning time, so deferred work does
+not move its data hours early. A substrate with no identity cannot receive
+and is dropped with `NoLink`.
+
+**Jurisdiction.** The planner applies the holder's rule (`identity.AllowSend`)
+before ordering anything: the receiver's operator jurisdiction must be among
+`data.jurisdictions` (or `spec.jurisdictions` when that is empty), and the
+link's path must cross only jurisdictions allowed by both. A candidate that
+breaks it is dropped with `JurisdictionNotAllowed`. The holder still decides
+at transfer time by the receiver's authenticated identity, under its own
+configuration (`-object-jurisdictions`); `data.jurisdictions` is the
+requester's statement of that policy. If the holder is stricter than stated,
+the move fails with `MoveRefused`, and the scheduler does not plan that
+receiver again for the problem.
+
+**Execution.** The destination agent claims the problem at the move's start
+rather than the work's, then:
+
+1. fetches the content from the holder by identity with
+   `identity.Client.FetchDigest`: the digest is the name asked for, it is
+   pinned from the first range (`If-Range`), so a holder announcing other
+   content fails before the transfer, and the whole result is checked
+   against it (`ErrDigestMismatch`);
+2. checks the digest again itself: these are the bytes it will compute on;
+3. keeps them in its object store under the digest, so it is a holder from
+   now on (data already there and matching is used without a move);
+4. waits for the work's planned start and computes. A Gset instance is read
+   from the moved bytes, not from the data directory, so the computation
+   runs on exactly the named content;
+5. signs a receipt with `dataDigest` and `move` (from, to, link, transport,
+   digest, bytes, measured seconds, start, retries), and reports
+   `result.moveBytes` and `result.moveSeconds`.
+
+Holders find content by digest: `DirStore` serves a file whose name is the
+digest, or any file of the directory with that content (digests are cached
+by path, size and modification time), so an operator can keep `G22` under
+its own name.
+
+**Failure.** A failed move never fails the computation and never computes on
+wrong bytes. The agent returns the problem to the pool (`Pending`, plan and
+claim cleared, `replans` incremented) with a reason code in
+`status.reasonCodes` and an entry in `status.moveFailures` (receiver,
+holder, code, message, time):
+
+| Code | Cause | What the scheduler does next |
+|---|---|---|
+| `DataCorrupt` | the bytes do not match the digest | rejects the problem: any receiver would get the same bytes |
+| `MoveRefused` | the holder's policy refused this receiver | plans again without that receiver |
+| `MoveFailed` | holder unreachable, transfer broken, no key in the agent | plans again |
+| `DataUnavailable` | a holder planned to compute does not hold the data | plans again |
+
+After `MaxMoveFailures` (3) failed moves the problem is rejected with the
+last code.
+
+**Learning.** Measured moves feed the scheduler like device time does. For a
+move over a declared link, the scheduler compares `result.moveSeconds` with
+the link's raw prediction scaled to the bytes that really moved and keeps an
+EWMA correction under `link:<name>/seconds` in the learn store; the planner
+multiplies the link's predicted time by it. Scaling by the measured bytes
+means a dataset declared with a wrong size does not teach the link a wrong
+speed. Undeclared paths have no speed to correct.
+
 ### In the agent
 
 Off by default: without `-listen` the agent opens no port and publishes no
@@ -191,7 +299,7 @@ endpoint, and A fetched again by the same address.
 
 ## Tests
 
-`go test ./pkg/identity`:
+`go test ./pkg/identity ./pkg/plan ./cmd/physis-agent ./cmd/physis-scheduler`:
 
 | Test | What it checks |
 |---|---|
@@ -204,6 +312,13 @@ endpoint, and A fetched again by the same address.
 | `TestServerAuthenticatesCaller` | unregistered caller, receiver outside the data's jurisdictions, path through UK, unreadable links, missing object |
 | `TestFetchSmallAndEmptyObjects`, `TestFetchDetectsChangedObject` | edge cases of ranged transfer |
 | `TestRelayFallback`, `TestRelayRejectsForgery` | relay transfer, size limit, policy through the relay, forged answers and requests ignored |
+| `TestFetchByDigest`, `TestIsDigest`, `TestDirStoreByContent` | fetch by content; a holder serving other bytes under the digest fails with `ErrDigestMismatch`; lookup by content in a directory |
+| `TestContentAddressedDataPlansAMove` (plan) | move step present on another substrate, absent on the holder; priced and timed from the link; learned link time applied |
+| `TestMoveRefusedByJurisdiction` (plan) | receiver outside the data's jurisdictions, path through a jurisdiction the data does not allow, request jurisdictions applied to the move, receiver without an identity |
+| `TestMoveByIdentityThenCompute` (agent) | two in-process agents: the destination fetches the dataset by identity from the holder, checks the digest, keeps it, computes on it; the signed receipt and the result carry the move |
+| `TestCorruptedHolderFailsTheMoveNotTheComputation` (agent) | a holder with corrupted bytes: problem back in the pool with `DataCorrupt`, a failure record, no receipt, nothing kept |
+| `TestHolderPolicyRefusesTheMove` (agent) | the holder's policy refuses the receiver: `MoveRefused` |
+| `TestDataForResolvesTheHolder`, `TestAfterFailedMoves`, `TestLearnMove` (scheduler) | resolution of the holder and refusals; what failed moves change; link learning scaled by measured bytes |
 
 ## What remains design
 
@@ -211,10 +326,12 @@ endpoint, and A fetched again by the same address.
   RBAC limited to the agent's namespace; then the agent can publish
   `api-relay`. The protocol and its limit are ready for it. Relay payloads
   should be encrypted to the receiver's key.
-- **Transfers as plan steps.** The planner prices moving data and waits for
-  it, but does not yet order a fetch; nothing ties a problem's dataset to
-  the object store, and objects are named, not yet addressed by digest end to
-  end.
+- **Data movement beyond one dataset and one holder.** A problem names one
+  dataset with one holder; replicas, choosing among holders, moving results
+  back, and data larger than memory (objects are still held whole) are
+  design. Random and digits instances are generated or bundled, so for them
+  the moved dataset is checked and recorded but does not change the input.
+  The link's energy is the model's; only its time is measured.
 - **Workload identities.** Only substrates have identities. Problems,
   datasets and people's mandates would need their own, and an interoperable
   form (SPIFFE IDs and SVIDs) for existing service meshes.
@@ -238,7 +355,7 @@ endpoint, and A fetched again by the same address.
 |---|---|
 | 1. Addressing by identity, not by IP | Implemented for substrates: address, resolution, re-resolution after a move. Workloads and data: design |
 | 2. Link as an object with a price | Implemented earlier (`Link`, TC-17) |
-| 3. Data movement as a planned operation | Priced and timed by the planner; the transfer itself now exists between agents; triggering it from a plan and content addressing end to end: design |
+| 3. Data movement as a planned operation | Implemented for one content-addressed dataset: the plan carries a move step, the destination executes it by identity before computing, the digest is checked end to end, the receipt records it, and measured moves correct the link's time |
 | 4. Transport by context | Design |
 | 5. Policy by purpose and jurisdiction | Implemented in the planner and now also at the sending agent, by authenticated identity |
 | 6. Mutual authentication by default | Implemented on the identity channel (TLS 1.3 with identity keys, signed relay messages); the rest of the cluster network is unchanged |
@@ -246,6 +363,7 @@ endpoint, and A fetched again by the same address.
 
 The migration path the article describes, "first links and the price of
 moving as objects next to the existing network, then data movement as a
-plan step, then identity replacing IP in policies and receipts", moves one
-step: identity now replaces IP for moving data between substrates and for
-the decision whether to send it.
+plan step, then identity replacing IP in policies and receipts", has now
+taken its second step, data movement as a plan step, and part of the third:
+identity replaces IP for moving data, for the decision whether to send it
+and in the receipt that records the move.

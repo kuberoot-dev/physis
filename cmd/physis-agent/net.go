@@ -8,7 +8,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"path/filepath"
 	"strings"
 
 	v1 "github.com/kuberoot-dev/physis/api/v1alpha1"
@@ -46,16 +45,11 @@ func (a *agent) directory() identity.Directory {
 // serveIdentity starts the identity endpoint and returns what the
 // heartbeat publishes.
 func (a *agent) serveIdentity(priv ed25519.PrivateKey) []v1.Endpoint {
-	dir := *objectsDir
-	if dir == "" {
-		dir = filepath.Join(*stateDir, "objects")
-	}
+	dir := objectsPath()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		log.Fatal(err)
 	}
-	srv := &identity.Server{Key: priv, Zone: *zone, Resolver: &identity.Resolver{Dir: a.directory()},
-		Store: identity.DirStore{Dir: dir, Jurisdictions: splitList(*objectJur)},
-		Links: a.c.ListLinks, Logf: log.Printf}
+	srv := a.identityServer(priv, *zone, identity.DirStore{Dir: dir, Jurisdictions: splitList(*objectJur)})
 	ln, err := srv.Start(*listen)
 	if err != nil {
 		log.Fatalf("identity endpoint: %v", err)
@@ -110,4 +104,12 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// identityServer is the identity endpoint of a substrate in a zone,
+// serving store under the path policy of the declared links. Objects are
+// served by name and by content digest alike.
+func (a *agent) identityServer(priv ed25519.PrivateKey, zone string, store identity.Store) *identity.Server {
+	return &identity.Server{Key: priv, Zone: zone, Resolver: &identity.Resolver{Dir: a.directory()},
+		Store: store, Links: a.c.ListLinks, Logf: log.Printf}
 }
