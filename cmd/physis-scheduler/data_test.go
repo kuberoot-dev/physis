@@ -68,16 +68,16 @@ func TestDataForResolvesTheHolder(t *testing.T) {
 func TestAfterFailedMoves(t *testing.T) {
 	live := []*plan.Substrate{{Name: "a"}, {Name: "b"}}
 	st := &v1.ProblemStatus{MoveFailures: []v1.MoveFailure{{Substrate: "a", Code: reason.MoveRefused}}}
-	out, r := afterFailedMoves(st, live)
+	out, r := afterFailedMoves(st, live, nil)
 	if r != nil || len(out) != 1 || out[0].Name != "b" {
 		t.Fatalf("%v %v", out, r)
 	}
 	st.MoveFailures = append(st.MoveFailures, v1.MoveFailure{Substrate: "b", Code: reason.MoveFailed}, v1.MoveFailure{Substrate: "b", Code: reason.MoveFailed})
-	if _, r = afterFailedMoves(st, live); r == nil || r.code != reason.MoveFailed {
+	if _, r = afterFailedMoves(st, live, nil); r == nil || r.code != reason.MoveFailed {
 		t.Fatalf("three failures: %v", r)
 	}
 	st.MoveFailures = []v1.MoveFailure{{Substrate: "b", Code: reason.DataCorrupt}}
-	if _, r = afterFailedMoves(st, live); r == nil || r.code != reason.DataCorrupt {
+	if _, r = afterFailedMoves(st, live, nil); r == nil || r.code != reason.DataCorrupt {
 		t.Fatalf("corrupt data: %v", r)
 	}
 }

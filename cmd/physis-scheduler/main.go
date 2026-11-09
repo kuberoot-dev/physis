@@ -352,17 +352,22 @@ func (s *scheduler) plan(ctx context.Context, p *kube.Problem, subs []*kube.Subs
 	var data *plan.Data
 	if p.Spec.Data != nil {
 		var r *refusal
-		if live, r = afterFailedMoves(&p.Status, live); r == nil {
-			data, r = dataFor(ctx, &p.Spec, subs, now)
+		if data, r = dataFor(ctx, &p.Spec, subs, now); r == nil {
+			live, r = afterFailedMoves(&p.Status, live, data)
 		}
 		if r != nil {
 			s.reject(ctx, p, r.msg, nil, []string{r.code})
 			return
 		}
 	}
+	back, r := returnFor(ctx, &p.Spec, subs, shape)
+	if r != nil {
+		s.reject(ctx, p, r.msg, nil, []string{r.code})
+		return
+	}
 	req := &plan.Request{ID: p.Meta.Name, Shape: shape, Quality: p.Spec.Quality, Confidence: p.Spec.Confidence, Deadline: deadline,
 		Deferrable: p.Spec.Deferrable, Policy: plan.Policy(p.Spec.Policy), Budget: p.Spec.Budget, Zones: zones,
-		Jurisdictions: p.Spec.Jurisdictions, DataZone: p.Spec.DataZone, DataBytes: p.Spec.DataBytes, Data: data}
+		Jurisdictions: p.Spec.Jurisdictions, DataZone: p.Spec.DataZone, DataBytes: p.Spec.DataBytes, Data: data, Return: back}
 	if len(p.Spec.Physics) > 0 {
 		req.Pin = &plan.PinAlgorithm{}
 		for _, x := range p.Spec.Physics {

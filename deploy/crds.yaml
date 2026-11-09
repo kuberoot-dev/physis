@@ -105,12 +105,18 @@ spec:
               # (docs/network.md, "Data movement as a plan step").
               data:
                 type: object
-                required: [digest, bytes, holder]
+                required: [digest, bytes]
                 properties:
                   digest: {type: string, pattern: '^sha256:[0-9a-f]{64}$'}
                   bytes: {type: integer, minimum: 0}
                   holder: {type: string, pattern: '^physis:[a-z2-7]+$'}
+                  # Replicas; substrates announcing the digest in
+                  # status.holds are holders too.
+                  holders: {type: array, maxItems: 64, items: {type: string, pattern: '^physis:[a-z2-7]+$'}}
                   jurisdictions: {type: array, items: {type: string}}
+              # Move the result back after the work: an identity, or the
+              # holder the data came from.
+              returnTo: {type: string, pattern: '^(holder|physis:[a-z2-7]+)$'}
               mandate: {type: string}
               physics: {type: array, items: {type: string}}
               dryRun: {type: boolean}
@@ -257,7 +263,7 @@ spec:
             properties:
               to: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
               from: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
-              kind: {type: string, enum: [request, response, bundle, ack]}
+              kind: {type: string, enum: [request, response, bundle, ack, chunk, progress]}
               nonce: {type: string, pattern: '^[0-9a-f]{64}$'}
               # The recipient's signed prekey mixed into the sealing (forward secrecy).
               prekey: {type: string, pattern: '^[0-9a-f]{16}$'}

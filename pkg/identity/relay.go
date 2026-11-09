@@ -46,6 +46,12 @@ const (
 	KindResponse = "response"
 	KindBundle   = "bundle"
 	KindAck      = "ack"
+	// KindChunk carries a page of the manifest or one chunk of a stream
+	// pushed to its recipient (SendStream); a stream answering a request
+	// travels as responses under the request's nonce.
+	KindChunk = "chunk"
+	// KindProgress acknowledges the chunks of a stream received so far.
+	KindProgress = "progress"
 )
 
 // Message is one relayed message as the mailbox keeps it.
@@ -108,6 +114,8 @@ type body struct {
 	Parts  int    `json:"parts,omitempty"`
 	Size   int64  `json:"size,omitempty"`
 	Data   []byte `json:"data,omitempty"`
+	// Fields of chunked streams (stream.go).
+	streamBody
 }
 
 // newMessage seals b to the identity of to and signs it.
@@ -291,7 +299,7 @@ func (c *Client) viaRelay(ctx context.Context, to Record, name string) ([]byte, 
 
 // remoteError restores the sentinel of a peer's refusal carried as text.
 func remoteError(msg string) error {
-	for _, e := range []error{ErrTooLarge, ErrNoObject, ErrRefused} {
+	for _, e := range []error{ErrTooLarge, ErrNoObject, ErrRefused, ErrDigestMismatch, ErrBusy} {
 		if strings.HasPrefix(msg, e.Error()) {
 			return fmt.Errorf("%w%s", e, strings.TrimPrefix(msg, e.Error()))
 		}
@@ -323,14 +331,29 @@ func (s *Server) ServeRelay(ctx context.Context, mb Mailbox) (int, error) {
 			mb.Delete(ctx, q)
 			continue
 		}
+		if err == nil && b.Stream {
+			// A request for a stream is answered chunk by chunk (stream.go).
+			err = s.startStream(ctx, mb, o, to, q.Nonce, q.Expires, b, true)
+			if err == nil {
+				if err := mb.Delete(ctx, q); err != nil {
+					return n, err
+				}
+				n++
+				continue
+			}
+		}
 		a := &body{Name: b.Name}
 		switch {
 		case err != nil:
 			a.Error = err.Error()
-		case len(o.Data) > MaxRelayBytes:
-			a.Error = fmt.Sprintf("%v: %d bytes, limit %d", ErrTooLarge, len(o.Data), MaxRelayBytes)
+		case o.Size() > MaxRelayBytes:
+			a.Error = fmt.Sprintf("%v: %d bytes, limit %d", ErrTooLarge, o.Size(), MaxRelayBytes)
 		default:
-			a.Data, a.Digest = o.Data, o.Digest()
+			if a.Data, err = o.Bytes(); err != nil {
+				a.Error = err.Error()
+			} else {
+				a.Digest = Digest(a.Data)
+			}
 		}
 		if err != nil {
 			s.logf("identity: %s asked via relay for %s: %v", q.From.Short(), b.Name, err)
