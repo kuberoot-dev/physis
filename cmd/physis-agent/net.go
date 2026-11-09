@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -66,7 +67,15 @@ func (a *agent) ownServer(priv ed25519.PrivateKey) (*identity.Server, string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		log.Fatal(err)
 	}
-	return a.identityServer(priv, *zone, identity.DirStore{Dir: dir, Jurisdictions: splitList(*objectJur)}), dir
+	store := localStore()
+	if *migrateObjects {
+		n, err := store.Migrate()
+		if err != nil {
+			log.Fatalf("migrating %s into the chunk store: %v", dir, err)
+		}
+		log.Printf("migrated %d files of %s into the chunk store %s", n, dir, store.CAS.Dir)
+	}
+	return a.identityServer(priv, *zone, store), dir
 }
 
 // serveIdentity starts the endpoints asked for by -listen and -relay and
@@ -109,12 +118,48 @@ func (a *agent) serveMailbox(srv *identity.Server) {
 		log.Printf("relay: received %s (%d bytes, %s) from %s (substrate %s)", d.Name, len(d.Data), d.Digest, d.From.ID.Short(), d.From.Substrate)
 		return os.Rename(tmp, filepath.Join(inbox, d.Name))
 	}
+	// A stream (a large bundle, a returned result) is committed into the
+	// chunk store, kept under its name there, and written to the inbox
+	// like a bundle.
+	chunks := chunkStore()
+	keepStream := func(d identity.StreamDelivery) error {
+		if !identity.ValidName(d.Name) {
+			return fmt.Errorf("stream name %q is not a file name", d.Name)
+		}
+		if err := chunks.Name(d.Name, d.Digest); err != nil {
+			return err
+		}
+		r, err := chunks.Open(d.Digest)
+		if err != nil {
+			return err
+		}
+		tmp := filepath.Join(inbox, "."+d.Name+".tmp")
+		f, err := os.Create(tmp)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(f, io.NewSectionReader(r, 0, r.Size())); err != nil {
+			f.Close()
+			return err
+		}
+		if err := f.Close(); err != nil {
+			return err
+		}
+		log.Printf("relay: received the stream %s (%d bytes, %s) from %s (substrate %s)", d.Name, d.Size, d.Digest, d.From.ID.Short(), d.From.Substrate)
+		return os.Rename(tmp, filepath.Join(inbox, d.Name))
+	}
 	mb := a.mailbox()
 	ctx := context.Background()
 	for i := 0; ; i++ {
 		if !a.partitioned() {
 			if _, err := srv.ServeRelay(ctx, mb); err != nil {
 				log.Printf("relay: %v", err)
+			}
+			if _, err := srv.PumpStreams(ctx, mb); err != nil {
+				log.Printf("relay: streams: %v", err)
+			}
+			if _, err := srv.ReceiveStreams(ctx, mb, chunks, keepStream); err != nil {
+				log.Printf("relay: received streams: %v", err)
 			}
 			if _, err := srv.ReceiveBundles(ctx, mb, keep); err != nil {
 				log.Printf("relay: bundles: %v", err)

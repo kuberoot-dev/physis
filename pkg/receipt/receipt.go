@@ -35,6 +35,9 @@ type Receipt struct {
 	DataDigest string `json:"dataDigest,omitempty"`
 	// Move is how the dataset reached this substrate, when it had to.
 	Move *Move `json:"move,omitempty"`
+	// Return is how the result was moved back, when the problem asked
+	// for it (spec.returnTo); its digest is ResultDigest.
+	Return *Move `json:"return,omitempty"`
 	// On what.
 	Substrate string `json:"substrate"`
 	Physics   string `json:"physics"`
@@ -80,6 +83,14 @@ type Move struct {
 	Seconds float64   `json:"seconds"`
 	Started time.Time `json:"started"`
 	Retries int       `json:"retries,omitempty"`
+	// Resumed chunks were already at the receiver (an earlier, broken
+	// move) and did not move again; Fallbacks counts holders that failed
+	// before this one delivered.
+	Resumed   int `json:"resumed,omitempty"`
+	Fallbacks int `json:"fallbacks,omitempty"`
+	// Pending: the receiver had not acknowledged the return when the
+	// receipt was signed.
+	Pending bool `json:"pending,omitempty"`
 }
 
 // body is the canonical form that is hashed and signed: the receipt with an

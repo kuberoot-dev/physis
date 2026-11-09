@@ -55,7 +55,7 @@ func newStand(t *testing.T, holderJurisdictions []string) *stand {
 	t.Helper()
 	tmp := t.TempDir()
 	*name, *zone, *physics, *jurisdiction = "dest", "FR", "cpu", "EU"
-	*stateDir, *objectsDir = filepath.Join(tmp, "dest"), filepath.Join(tmp, "dest", "objects")
+	*stateDir, *objectsDir, *chunksDir = filepath.Join(tmp, "dest"), filepath.Join(tmp, "dest", "objects"), ""
 	c, _ := kubefake.New()
 	s := &stand{t: t, c: c, hkey: newKey(t), hdir: filepath.Join(tmp, "holder")}
 	if err := os.MkdirAll(s.hdir, 0o700); err != nil {
@@ -165,9 +165,11 @@ func TestMoveByIdentityThenCompute(t *testing.T) {
 		m.From != identity.Of(s.hkey).String() || m.To != identity.Of(s.dest.priv).String() || m.Link != "de-fr" || m.Via != v1.TransportHTTPS || m.Seconds <= 0 {
 		t.Fatalf("receipt move: %+v (data %s)", m, r.DataDigest)
 	}
-	// The destination now holds the data by content.
-	if b, err := os.ReadFile(filepath.Join(objectsPath(), identity.Digest(ring))); err != nil || string(b) != string(ring) {
+	// The destination now holds the data by content, in its chunk store.
+	if o, err := localStore().Get(identity.Digest(ring)); err != nil {
 		t.Fatalf("moved data not kept: %v", err)
+	} else if b, _ := o.Bytes(); string(b) != string(ring) {
+		t.Fatal("kept other bytes")
 	}
 }
 
@@ -193,7 +195,7 @@ func TestCorruptedHolderFailsTheMoveNotTheComputation(t *testing.T) {
 	if rs, _ := s.c.ListReceipts(context.Background(), "work"); len(rs) != 0 {
 		t.Fatalf("a receipt for data that was never used: %+v", rs[0])
 	}
-	if _, err := os.Stat(filepath.Join(objectsPath(), identity.Digest(ring))); err == nil {
+	if chunkStore().Has(identity.Digest(ring)) {
 		t.Fatal("corrupted bytes were kept")
 	}
 }

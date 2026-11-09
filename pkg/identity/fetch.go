@@ -39,6 +39,12 @@ type Client struct {
 	RelayPoll time.Duration
 	// OnChunk, when set, is called after every chunk received directly.
 	OnChunk func(done, total int64)
+	// MoveChunkSize is the chunk size FetchInto asks manifests in
+	// (default cas.DefaultChunkSize, which also fits the mailbox).
+	MoveChunkSize int64
+	// StreamTTL is how long a stream asked through the mailbox may take
+	// before it is asked again from the last chunk kept (default 1 h).
+	StreamTTL time.Duration
 }
 
 // Fetched is the result of a fetch and how it went.
@@ -83,6 +89,9 @@ func (c *Client) defaults() {
 	}
 	if c.RelayPoll <= 0 {
 		c.RelayPoll = 100 * time.Millisecond
+	}
+	if c.StreamTTL <= 0 {
+		c.StreamTTL = time.Hour
 	}
 }
 

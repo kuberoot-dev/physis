@@ -89,6 +89,11 @@ type agent struct {
 	fetchBackoff time.Duration
 	// loc judges location attestations (-require-attested, -anchor).
 	loc *locate.Source
+	// relayWait bounds a stall of a move through the mailbox (0: default).
+	relayWait time.Duration
+	// returning are the senders of results moved back and not yet
+	// acknowledged.
+	returning []*identity.Server
 }
 
 // pending is a finished run whose report has not reached the API server.
@@ -271,6 +276,7 @@ func (a *agent) tick(ctx context.Context) {
 	}
 	a.heartbeat(ctx)
 	a.flush(ctx)
+	a.pumpReturns(ctx)
 	probs, err := a.c.ListProblems(ctx)
 	if err != nil {
 		log.Printf("list problems: %v", err)
@@ -307,7 +313,7 @@ func (a *agent) heartbeat(ctx context.Context) {
 	seq, head := a.signer.Head()
 	s := &kube.Substrate{Spec: v1.SubstrateSpec{Physics: *physics, Zone: *zone, Operator: *operator, Jurisdiction: *jurisdiction, Emulated: a.model.Emulated, Slots: *slots, Model: params(a.model)},
 		Status: v1.SubstrateStatus{Agent: hostname(), Heartbeat: time.Now().UTC(), PublicKey: a.signer.PublicKey(), ChainSeq: seq, ChainHead: head, Running: len(a.sem), Endpoints: a.endpoints,
-			BoxKey: a.boxKey, BoxKeySignature: a.boxKeySig}}
+			BoxKey: a.boxKey, BoxKeySignature: a.boxKeySig, Holds: a.holds()}}
 	s.Meta.Name = *name
 	if cur, err := a.c.GetSubstrate(ctx, *name); err == nil {
 		s.Meta = cur.Meta
@@ -352,7 +358,7 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 	// The data first: a problem that names its dataset by content is
 	// computed only on bytes that match the digest, moved here if the plan
 	// says so. A failed move returns the work to the pool.
-	var data []byte
+	var data *dataset
 	var moved *receipt.Move
 	if p.Spec.Data != nil {
 		var err error
@@ -364,9 +370,8 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 			return
 		}
 	}
-	in, err := a.loader.LoadData(p.Spec.Instance, data, a.best)
-	if err != nil {
-		a.fail(ctx, p, err)
+	in, ok := a.load(ctx, p, data)
+	if !ok {
 		return
 	}
 	started := time.Now().UTC()
@@ -377,6 +382,7 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 	// one step within the same algorithm and records that it did.
 	effort := a.localEffort(pl.Algorithm, pl.Effort, p.Spec.Quality, p.Spec.Confidence, in)
 	var res *run.Result
+	var err error
 	if a.link != nil {
 		res, err = a.runOnDevice(p.Spec.Instance, pl.Algorithm, effort, seed)
 	} else {
@@ -398,6 +404,10 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 			time.Sleep(d)
 		}
 	}
+	var back *receipt.Move
+	if pl.Return != nil {
+		back = a.returnResult(ctx, p, res.Output, res.ResultDigest)
+	}
 	finished := time.Now().UTC()
 	// Before taking a.mu below: observe takes it too.
 	a.observe(pl.Algorithm, effort, in, res.Quality)
@@ -407,7 +417,7 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 		ResultDigest: res.ResultDigest, Quality: res.Quality, Value: res.Value,
 		Started: started, Finished: finished, SpinUpdates: res.Ops.SpinUpdates, MACs: res.Ops.MACs,
 		DeviceSeconds: res.Device.Seconds, DeviceJoules: res.Device.Joules, HostCPUSeconds: res.HostCPUSeconds, EnergySource: "model",
-		Move: moved}
+		Move: moved, Return: back}
 	if p.Spec.Data != nil {
 		r.DataDigest = p.Spec.Data.Digest
 	}
@@ -425,6 +435,9 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 		Result: v1.Result{Quality: res.Quality, Value: res.Value, ResultDigest: res.ResultDigest, Receipt: receiptName(p.Meta.Name, r.Seq), DeviceJoules: res.Device.Joules, GCO2: r.GCO2, Effort: effortIfChanged(effort, pl.Effort)}}
 	if moved != nil {
 		pend.Result.MoveBytes, pend.Result.MoveSeconds = moved.Bytes, moved.Seconds
+	}
+	if back != nil {
+		pend.Result.ReturnedTo, pend.Result.ReturnDelivered = back.To, !back.Pending
 	}
 	a.outbox = append(a.outbox, pend)
 	a.saveOutboxLocked()

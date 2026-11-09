@@ -67,7 +67,16 @@ type SubstrateStatus struct {
 	// verify and nothing is sealed to it.
 	BoxKey          string `json:"boxKey,omitempty"`
 	BoxKeySignature string `json:"boxKeySignature,omitempty"`
+	// Holds are the content digests this substrate keeps in its chunk
+	// store and serves, newest first (at most MaxHolds): it announces
+	// itself as a holder of them, and the scheduler counts it among the
+	// holders of a spec.data with that digest. Published only by agents
+	// that serve their identity (-listen or -relay).
+	Holds []string `json:"holds,omitempty"`
 }
+
+// MaxHolds bounds status.holds.
+const MaxHolds = 256
 
 // Transports of an endpoint.
 const (
@@ -125,8 +134,14 @@ type ProblemSpec struct {
 	// holds it. It is the successor of DataZone and DataBytes: when set,
 	// those may be left empty, and if given they must agree with it (the
 	// holder's zone, Data.Bytes).
-	Data    *DataRef `json:"data,omitempty"`
-	Mandate string   `json:"mandate,omitempty"`
+	Data *DataRef `json:"data,omitempty"`
+	// ReturnTo asks for the result to be moved back after the work: an
+	// identity address (physis:...), or "holder" for the holder the data
+	// came from. The planner prices the return as a step of the plan, and
+	// the agent pushes the result's bytes (content-addressed by
+	// result.resultDigest) to that identity through the mailbox.
+	ReturnTo string `json:"returnTo,omitempty"`
+	Mandate  string `json:"mandate,omitempty"`
 	// Physics restricts the substrates to these physics (empty = any).
 	Physics []string `json:"physics,omitempty"`
 	// DryRun asks for a plan and its alternatives without running (P14).
@@ -156,7 +171,13 @@ type DataRef struct {
 	// Holder is the identity address (physis:...) of the substrate that
 	// holds the data. The planner learns its zone and jurisdiction by
 	// resolving it; a move is a fetch from this identity, under its policy.
-	Holder string `json:"holder"`
+	Holder string `json:"holder,omitempty"`
+	// Holders are more identities holding the same content (replicas).
+	// Substrates that announce the digest in status.holds are holders as
+	// well. For every candidate the planner moves the data from the
+	// cheapest holder (by the request's policy, under the path's
+	// jurisdiction) and lists the others as fallbacks.
+	Holders []string `json:"holders,omitempty"`
 	// Jurisdictions the data may be sent to, as the holder's policy states
 	// them (empty: spec.jurisdictions). The planner orders no move the
 	// holder would refuse; if the holder is stricter than declared, the
@@ -243,7 +264,15 @@ type Result struct {
 	// the receipt's move); the scheduler learns the link's speed from them.
 	MoveBytes   int64   `json:"moveBytes,omitempty"`
 	MoveSeconds float64 `json:"moveSeconds,omitempty"`
+	// ReturnedTo is the identity the result was moved back to
+	// (spec.returnTo), and ReturnDelivered whether it acknowledged it
+	// before the agent reported.
+	ReturnedTo      string `json:"returnedTo,omitempty"`
+	ReturnDelivered bool   `json:"returnDelivered,omitempty"`
 }
+
+// ReturnToHolder in spec.returnTo names the holder the data came from.
+const ReturnToHolder = "holder"
 
 // ReceiptSpec is the signed record (P9); see package receipt.
 type ReceiptSpec = receipt.Receipt

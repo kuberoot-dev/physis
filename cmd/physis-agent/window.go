@@ -54,33 +54,44 @@ func releaseAtWindow(ctx context.Context, srv *identity.Server, mb identity.Mail
 // errWindowClosed marks a move that ran out of planned windows.
 var errWindowClosed = errors.New("the move did not complete within the link's planned windows")
 
-// fetchInWindows fetches the content from the holder inside the windows
-// of the plan, continuing in each window where the last one stopped. It
-// returns the fetch and the seconds spent moving (inside windows only, not
-// the waits between them, which the link's learned speed must not include).
-func fetchInWindows(ctx context.Context, c *identity.Client, from identity.ID, digest string, windows []plan.Segment) (*identity.Fetched, float64, error) {
-	f := &identity.Fetched{Digest: digest}
+// inWindows runs a resumable transfer inside the windows of the plan: in
+// each window until it ends, then again in the next, where fetch is
+// expected to continue from what it already has. It returns the seconds
+// spent moving (inside windows only, not the waits between them, which the
+// link's learned speed must not include).
+func inWindows(ctx context.Context, windows []plan.Segment, fetch func(context.Context) error) (float64, error) {
 	var secs float64
 	for _, w := range windows {
 		if !time.Now().Before(w.End) {
 			continue
 		}
 		if err := waitUntil(ctx, w.Start); err != nil {
-			return nil, secs, err
+			return secs, err
 		}
 		wctx, cancel := context.WithDeadline(ctx, w.End)
 		began := time.Now()
-		err := c.ResumeDigest(wctx, from, f)
+		err := fetch(wctx)
 		secs += time.Since(began).Seconds()
 		closed := wctx.Err() != nil && ctx.Err() == nil
 		cancel()
 		if err == nil {
-			return f, secs, nil
+			return secs, nil
 		}
 		if !closed {
-			return nil, secs, err
+			return secs, err
 		}
-		log.Printf("move: the window closed at %s with %d bytes of %s; continuing in the next", w.End.Format(time.RFC3339), len(f.Data), digest)
+		log.Printf("move: the window closed at %s; continuing in the next", w.End.Format(time.RFC3339))
 	}
-	return nil, secs, fmt.Errorf("%w (%d windows, %d bytes received)", errWindowClosed, len(windows), len(f.Data))
+	return secs, fmt.Errorf("%w (%d windows)", errWindowClosed, len(windows))
+}
+
+// fetchInWindows fetches whole content into memory inside the windows,
+// continuing each time after the bytes already received.
+func fetchInWindows(ctx context.Context, c *identity.Client, from identity.ID, digest string, windows []plan.Segment) (*identity.Fetched, float64, error) {
+	f := &identity.Fetched{Digest: digest}
+	secs, err := inWindows(ctx, windows, func(ctx context.Context) error { return c.ResumeDigest(ctx, from, f) })
+	if err != nil {
+		return nil, secs, err
+	}
+	return f, secs, nil
 }

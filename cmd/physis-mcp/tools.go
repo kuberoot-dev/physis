@@ -164,16 +164,18 @@ func specProperties() map[string]any {
 		"jurisdictions": strs("allowed operator and data-path jurisdictions; empty means any"),
 		"dataZone":      str("zone where the input data lives"),
 		"dataBytes":     num("size of the input data to move"),
-		"data": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"digest", "bytes", "holder"},
-			"description": "the input dataset by content: moved from the holder by identity and checked against the digest before computing",
+		"data": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"digest", "bytes"},
+			"description": "the input dataset by content: moved from the cheapest holder by identity and checked against the digest before computing; substrates announcing the digest are holders too",
 			"properties": map[string]any{
 				"digest":        map[string]any{"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
 				"bytes":         map[string]any{"type": "integer", "minimum": 0},
 				"holder":        str("identity address (physis:...) of the substrate holding the data"),
+				"holders":       strs("identity addresses of more substrates holding the same content (replicas)"),
 				"jurisdictions": strs("where the holder lets the data go; empty means jurisdictions"),
 			}},
-		"mandate": str("name of a signed human mandate in the namespace that covers this work"),
-		"physics": strs("restrict to these physics (e.g. cpu, gpu, qpu); empty means any"),
+		"returnTo": str("move the result back after the work: an identity address (physis:...), or holder for the holder the data came from"),
+		"mandate":  str("name of a signed human mandate in the namespace that covers this work"),
+		"physics":  strs("restrict to these physics (e.g. cpu, gpu, qpu); empty means any"),
 	}
 }
 
