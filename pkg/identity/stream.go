@@ -435,7 +435,7 @@ func (s *Server) ReceiveStreams(ctx context.Context, mb Mailbox, st *cas.Store, 
 		return 0, err
 	}
 	type group struct {
-		msgs  []*Message
+		msgs   []*Message
 		bodies []*body
 	}
 	groups := map[streamKey]*group{}
@@ -500,18 +500,18 @@ type incoming struct {
 	want string
 	cs   int64
 
-	m       *cas.Manifest
-	head    *body
-	pages   map[int]*body
-	heads   []*Message
-	pending []*Message // chunks that came before the manifest
+	m             *cas.Manifest
+	head          *body
+	pages         map[int]*body
+	heads         []*Message
+	pending       []*Message // chunks that came before the manifest
 	pendingBodies []*body
-	jur     []string
-	name    string
-	fetched int
-	refused error // the stream is bad; tell the sender and drop it
-	expires time.Time
-	seen    bool // a message was processed in this call
+	jur           []string
+	name          string
+	fetched       int
+	refused       error // the stream is bad; tell the sender and drop it
+	expires       time.Time
+	seen          bool // a message was processed in this call
 }
 
 func (in *incoming) priv() ed25519.PrivateKey {

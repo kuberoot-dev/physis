@@ -261,9 +261,11 @@ func TestCorruptedChunkDetected(t *testing.T) {
 // liar announces good's digest but describes and serves other.
 type liar struct{ good, other []byte }
 
-func (x liar) ReadAt(p []byte, off int64) (int, error) { return bytes.NewReader(x.other).ReadAt(p, off) }
-func (x liar) Size() int64                             { return int64(len(x.other)) }
-func (x liar) Digest() string                          { return Digest(x.good) }
+func (x liar) ReadAt(p []byte, off int64) (int, error) {
+	return bytes.NewReader(x.other).ReadAt(p, off)
+}
+func (x liar) Size() int64    { return int64(len(x.other)) }
+func (x liar) Digest() string { return Digest(x.good) }
 func (x liar) Manifest(cs int64) (*cas.Manifest, error) {
 	m, err := cas.ManifestOf(bytes.NewReader(x.other), cs)
 	if err == nil {

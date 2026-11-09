@@ -204,7 +204,7 @@ type Server struct {
 	// Logf, when set, records every decision.
 	Logf func(format string, args ...any)
 	// Stream bounds the chunked streams through the mailbox (stream.go).
-	Stream StreamLimits
+	Stream  StreamLimits
 	streams streamTable
 }
 
