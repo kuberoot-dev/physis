@@ -633,8 +633,28 @@ the pod's permanent gateway entry (the host side now has a fixed MAC), the
 old veth prefix `phy` matched `physis-wg` so the source check dropped all
 tunnel traffic (`TestPrefixesDoNotOverlap`), and, as designed, pinning
 refused a node whose key had changed between two runs, until the pins were
-removed. Not run there: Kubernetes itself (kubelet, containerd, the API
-server, EndpointSlice controller, DNS), kuberoot, the distribution builder.
+removed.
+
+**On Kubernetes.** `hack/physis-net-k3s.sh up` installs k3s 1.37 on the
+same two machines with no flannel, no kube-proxy and no network policy
+controller, and starts physis-netd on each as a systemd unit with the
+cluster's kubeconfig; physis-cni goes to `/opt/cni/bin`, next to the
+standard `loopback` plugin containerd needs. `hack/physis-net-e2e.sh`
+then passed every check against the real API server, kubelet, containerd,
+EndpointSlice controller and CoreDNS (`results/netd-k3s.txt`; the kernel
+had meanwhile been upgraded to 6.17): pod to pod across the nodes, a
+ClusterIP Service by address and by DNS name, an identity service and a
+substrate-selector service, the identity service keeping its ClusterIP and
+following the identity when its pod was replaced on the other node, and
+under an EU policy the EU client admitted and the UK client refused. CoreDNS
+and the local path provisioner reached the API server through the
+`kubernetes` Service, which only physis-netd routed. The first attempt
+lacked the loopback plugin: containerd failed twenty sandboxes after the
+plugin's ADD and never called DEL, so their addresses stayed allocated;
+physis-netd now releases an attachment whose network namespace has been
+gone for two minutes, and released those twenty. Not run yet: kuberoot
+and the distribution builder (`hack/physis-net-distro.sh`), and the
+userspace tunnel under Kubernetes (it ran on the bare machines).
 
 **On a node.** `physis-netd run` flags:
 
@@ -834,13 +854,10 @@ carry the same CRDs as `deploy/crds.yaml`.
   hours, up to their expiry. Bundle Protocol v7 itself (its wire format,
   routing through several custodians, links scheduled in advance) is
   design.
-- **The pod network on a real cluster.** physis-netd and physis-cni were run
-  on two Linux machines with namespaces for pods and a YAML dump for the
-  API; against a Kubernetes API server, with kubelet and containerd calling
-  the plugin, and on kuberoot (the distribution of
-  `hack/physis-net-distro.sh`, where the kernel has no WireGuard and the
-  userspace tunnel is used) they have not run yet; `hack/physis-net-e2e.sh`
-  and `hack/physis-net-k3s.sh` are the tests for that. IPv4 only; no
+- **The pod network on kuberoot and at scale.** physis-netd and physis-cni
+  ran on two bare Linux machines and on a two-node k3s; on kuberoot (the
+  distribution of `hack/physis-net-distro.sh`, whose kernel has no
+  WireGuard, so the userspace tunnel is used) they have not run yet. IPv4 only; no
   session affinity, externalTrafficPolicy Local, LoadBalancer, hostPort or
   NetworkPolicy objects; the whole table is rewritten on every change,
   which is fine for hundreds of services, not for tens of thousands;
