@@ -486,6 +486,207 @@ receipt with `return` (from, to, link, digest, bytes, seconds, and
 in the mailbox until `-return-ttl` and is pumped further by the agent. A
 return that cannot be sent is logged; it never fails the computation.
 
+### Contact windows
+
+A `Link` may carry a contact plan, as delay-tolerant networking describes
+scheduled contacts (RFC 4838): the windows in which the link carries data,
+in UTC, and possibly a disruption, a stretch in which it carries nothing
+whatever the plan says. A link with no windows is always up outside a
+disruption, which is what every link was before, so existing links and
+plans do not change.
+
+```yaml
+apiVersion: physis.kuberoot.dev/v1alpha1
+kind: Link
+metadata: {name: de-fr}
+spec:
+  from: DE
+  to: FR
+  jPerByte: 4.77e-06
+  bytesPerSecond: 1.25e+8
+  latencySeconds: 0.012
+  source: "leased line, booked slots"
+  windows:
+  - {periodSeconds: 5640, offsetSeconds: 1200, durationSeconds: 600}  # a pass every 94 min
+  - {cron: "0 2 * * *", durationSeconds: 10800}                       # 02:00-05:00 every night
+  - {start: "2026-11-10T09:00:00Z", end: "2026-11-10T11:00:00Z"}       # a booked slot
+  disrupted: {since: "2026-11-09T18:00:00Z", until: "2026-11-09T20:00:00Z", reason: "maintenance"}
+```
+
+A recurring window repeats every `periodSeconds` from `offsetSeconds` after
+the Unix epoch and lasts `durationSeconds`; a cron window starts at every
+minute a five-field expression (minute, hour, day of month, month, day of
+week, with lists, ranges and steps) matches; an explicit one is
+`[start, end)`. Overlapping windows merge. A malformed window opens nothing,
+so a link whose contact plan cannot be read is closed, not open. A
+disruption without `until` closes the link until it is removed.
+
+**Planning.** When the data of a problem crosses a scheduled link (a move
+step of `spec.data`, or data named by `dataZone`/`dataBytes`), the planner
+places the transfer in the first windows from the planning time that carry
+it (`plan.Transfer`): in one window when the move cannot resume, or split
+across several when it can, paying the link's latency once per window. A
+move from holders that all publish a direct endpoint resumes (the chunked
+fetch keeps every chunk it has), so the scheduler marks it resumable; one
+from a holder reachable only through the relay is placed in one window. The
+work starts when the data has arrived, so the wait for a window counts
+against the deadline. A result that goes back over a scheduled link
+(`spec.returnTo`) is placed the same way after the work, and its arrival is
+what the deadline is checked against. A candidate whose data or result no
+window carries in time is dropped with the reason code `NoContact`, and the
+reason names the link and its windows, for example:
+
+```text
+cpu-fr local/s10: link de-fr is scheduled: the move uses 1 window(s) [05:59:50-07:00:00Z] and arrives 2026-07-01T06:00:00Z, then the work finishes after the deadline
+cpu-fr: link de-fr: the link is disrupted (fibre cut) before the deadline 2026-07-01T06:00:00Z
+```
+
+The move step of a chosen plan carries the windows it uses, from when the
+move may start in each to the window's end, the time the data waits for
+them and a note:
+
+```yaml
+move:
+  start: "2026-07-01T01:00:00Z"
+  seconds: 10
+  windows:
+  - {start: "2026-07-01T01:00:00Z", end: "2026-07-01T01:00:06Z"}
+  - {start: "2026-07-01T02:00:00Z", end: "2026-07-01T02:00:06Z"}
+  waitSeconds: 3604
+  note: "link de-fr is scheduled: the move uses 2 window(s) [01:00:00-01:00:06Z 02:00:00-02:00:06Z] and arrives 2026-07-01T02:00:04Z"
+```
+
+The move takes the first windows that carry it, so deferred work holds its
+data on site until it starts; the choice among replicas is still made by
+price and time before the windows are applied.
+
+**Execution.** The destination claims the problem at the move's start (the
+first window) and runs the chunked fetch only inside the listed windows:
+when a window ends the fetch is stopped, the chunks already kept stay in
+the store, and the next window continues from the first missing chunk. A
+move that does not complete in its windows fails with `MoveFailed`. The
+measured move time is the time inside windows only, so the link's learned
+speed does not absorb the waits. Fallback holders are fetched from without
+windows (their links were not planned). A result with a return step is
+released into the mailbox when its first window opens.
+
+**Bundles.** `identity.Outbox` keeps a bundle with its sender while the
+declared link from the sender's zone to the recipient's is down and leaves
+it in the mailbox when a window opens; on an unscheduled link, or with no
+link declared, it goes at once. The expiry is fixed when the bundle is
+handed over, so the wait counts against it, and a bundle whose window
+comes after its expiry is dropped rather than sent late. The sender's
+policy is checked when the bundle is handed over and again at release.
+`-send` goes through it.
+
+### Location attestation
+
+Until now a substrate's jurisdiction was what its Substrate declared. It
+can now be attested from how fast the substrate answers, by
+constraint-based geolocation (Gueye, Ziviani, Crovella and Fdida, 2006)
+used as a check rather than an estimate.
+
+**Anchors.** An anchor is an agent whose position is known. An operator,
+registered with the control plane as a principal (the ConfigMap
+`principals`, as for mandates), declares each anchor's identity, latitude,
+longitude and uncertainty, signs the declaration with their key, and puts
+it into the ConfigMap `anchors` of the system namespace
+(`physis-locate declare`). The declaration expires (`notAfter`). The
+position of an anchor is the one thing taken on trust, so it is a person's
+signed statement, not something an agent says about itself.
+
+**Measurement.** An agent with `-anchor` challenges every substrate that
+publishes a direct endpoint and answers challenges (`-locatable`). Over one
+TLS connection keyed by both identities, opened by a first exchange, it
+sends a fresh 32-byte nonce signed with its own identity key; the
+substrate checks that the challenge is signed by the peer of the
+connection and answers with its identity key's signature over the nonce,
+both identities and the purpose `locate`. The anchor checks every answer
+against the substrate's key and that nonce; one wrong answer (another key,
+an answer to an earlier nonce) fails the whole probe. Of several challenges
+(`-anchor-probes`) the fastest round trip counts. The anchor signs a
+measurement (anchor, target, nonce, the target's answer, round trip, number
+of challenges, time) and keeps its latest one for each substrate in that
+substrate's `Attestation`.
+
+**Geometry.** A round trip of t milliseconds bounds the distance between
+anchor and substrate by c_fiber * t / 2, with c_fiber = 2/3 c, about 100 km
+per millisecond of round trip; the anchor's uncertainty is added. The
+substrate lies in the intersection of the discs. The zone is attested when
+that region lies inside the outline of the zone the substrate declares:
+the region's boundary is sampled every 5 km and must be in the zone, and
+the zone's outline, sampled likewise, must not come within twice that of
+the region (a neighbour or a hole reaching into it). The test errs only
+towards refusing. The verdict is `Attested`, `Refuted` (the whole region is
+outside the zone), `Inconclusive` (the region reaches outside; closer
+anchors are needed), `Inconsistent` (the discs do not meet: an anchor's
+position or measurement is wrong) or `Insufficient` (too few valid, fresh
+measurements from distinct anchors, or no outline for the zone).
+
+The jurisdiction attested is that of the zone's territory: FR, DE and PL
+are under EU, GB under UK. A substrate in France whose operator declares
+another jurisdiction is not attested, because the measurement says where
+the machine is, not whose law its operator is under.
+
+**Zones.** Coarse outlines of FR (mainland), DE, PL and GB (the main
+island) ship in `pkg/locate/zones.geojson`, drawn by hand from coastline
+and border landmarks and good to a few tens of kilometres. A coarse outline
+makes a substrate near a coast or a border harder to attest (the region
+must clear the outline), not easier. To add a zone or sharpen one, write a
+GeoJSON FeatureCollection of Polygon or MultiPolygon features with the
+properties `zone` and `jurisdiction`, coordinates `[lon, lat]`, no holes,
+and pass it with `-zones` to the scheduler and the agents; a zone in the
+file replaces the built-in one of the same name.
+
+**Confidence and freshness.** A measurement counts for
+`-attestation-max-age` (1 h); the attestation expires that long after its
+oldest measurement. The confidence is the share of the anchors used
+without which the zone would still be attested: 1 means no single anchor
+decides, so one anchor that lies could not have made the attestation
+alone; 0 means one anchor carries it. The margin is the least distance from
+the region to the zone's outline.
+
+**The Attestation object.** One per substrate, cluster-scoped, named after
+it. It is a resource of its own, not a condition in the Substrate's status,
+because the agent rewrites its whole status with every heartbeat (a
+condition written by others would be erased) and because the writers are
+the anchors, several of them, not the substrate being attested. Each anchor
+replaces only its own measurement, with optimistic concurrency, and writes
+the verdict it computed into the status for people. Nobody who relies on an
+attestation reads that status: the scheduler and a sending agent read the
+measurements, verify each against the anchors declared by trusted
+principals, and decide themselves.
+
+```text
+$ kubectl get attestations
+NAME     STATUS        ZONE   CONFIDENCE   EXPIRES
+honest   Attested      FR     1            2026-11-09T13:04:11Z
+liar     Refuted       GB     0
+```
+
+**Policy.** A problem with `spec.attestedLocation: true` is planned only on
+substrates whose declared zone and jurisdiction are attested now, with at
+least `-attestation-min-anchors` anchors (2) and the confidence of
+`-attestation-min-confidence` (0); the others are dropped with the reason
+code `LocationNotAttested` and why. An agent with `-require-attested`
+sends data (direct channel, relay, bundles, streams) only to receivers
+whose zone is attested, and refuses others with `ErrRefused` and the
+verdict.
+
+**What it proves.** An upper bound on distance from each anchor, nothing
+more. Delay can be added but not removed: a substrate, or a proxy relaying
+for it, can appear farther than it is, never closer, because a proxy that
+does not hold the key must carry the challenge to the key and back. A lie
+makes the discs larger and can only turn an attestation into a refusal.
+The check does not stop an anchor that lies about its position or its
+measurement, or colludes with the substrate: anchors are trusted, which is
+why they are declared and signed by an operator and why the confidence
+says whether any single one decides. Measured over the internet, round
+trips include queues and detours, so discs are wide and only anchors close
+to a substrate can attest it; inside one site everything is within a few
+tens of kilometres. A key copied to another machine is a different problem
+(the machine answering holds the key) that attestation does not address.
+
 ### In the agent
 
 Off by default: without `-listen` the agent opens no port and publishes no
@@ -504,6 +705,10 @@ endpoints, so existing stands and the conformance suite are unchanged.
 | `-chunks dir` | the chunk store that keeps moved, received and returned data by content (default `<state>/chunks`) |
 | `-migrate-objects` | import the files of `-objects` into the chunk store at start |
 | `-return-wait 30s` `-return-ttl 24h` | how long the agent waits for the acknowledgement of a result moved back, and how long the result waits in the mailbox |
+| `-locatable` | answer anchors' location challenges on the identity endpoint |
+| `-anchor` `-anchor-interval 10m` `-anchor-probes 10` | act as a location anchor: measure every substrate with a direct endpoint and record the signed measurement in its `Attestation` |
+| `-require-attested` | send data only to receivers whose declared zone and jurisdiction are attested |
+| `-zones file` `-attestation-max-age 1h` `-attestation-min-anchors 2` | zone outlines added to the built-in ones, and how attestations are judged (the scheduler takes the same flags, and `-attestation-min-confidence`) |
 
 Every agent that holds its key publishes its box key, with or without these
 flags, so that answers and bundles can be sealed to it. The mailbox is in
@@ -519,6 +724,13 @@ bytes and cannot write one in another's name; deleting another agent's
 message is the most it can do, and that is a lost message, as on any
 network.
 
+For location attestation the agent's ClusterRole gains `get, list, watch,
+create, update` on `attestations`, and the mailbox Role `get` on the
+ConfigMaps `principals` and `anchors`; the scheduler gains `get, list,
+watch` on `attestations` and `get` on `anchors`. An agent cannot forge or
+alter a measurement (it would not verify); deleting one is the most it can
+do, and that turns an attestation into a refusal.
+
 A stand run (envtest control plane with no nodes, three agents, B in DE/EU
 serving a 3 MB file to EU only): A in FR/EU fetched it and the bytes
 matched; C in GB/UK was refused with "substrate c is under jurisdiction UK,
@@ -533,8 +745,14 @@ endpoint, and A fetched again by the same address.
   to anyone but the identity that authenticated.
 - The jurisdiction of an identity is what its Substrate declares. The
   authentication proves who the receiver is, not where it is; the claim is
-  as good as the operator who registered the substrate. Attestation of
-  location is outside the prototype.
+  as good as the operator who registered the substrate, unless location is
+  attested (above): then the zone is bounded by delay measurements from
+  anchors declared by trusted operators, an upper bound on distance that a
+  substrate can only make looser, not tighter, and that a lying or
+  colluding anchor defeats.
+- A contact plan is what the operator declares about a link. The planner
+  and the agents keep to it; nothing measures whether a link is up outside
+  its windows or down inside them, and a disruption is set by hand.
 - Relay messages are sealed to the recipient and signed by the sender. The
   API server and whoever can read the mailbox see who sends to whom, when,
   how much and of which kind, but not the object, its name or a refusal.
@@ -555,7 +773,7 @@ endpoint, and A fetched again by the same address.
 
 ## Tests
 
-`go test ./pkg/identity ./pkg/plan ./cmd/physis-agent ./cmd/physis-scheduler`:
+`go test ./pkg/identity ./pkg/plan ./pkg/locate ./pkg/kube ./cmd/physis-agent ./cmd/physis-scheduler`:
 
 | Test | What it checks |
 |---|---|
@@ -592,6 +810,24 @@ endpoint, and A fetched again by the same address.
 | `TestMoveFallsBackToAnotherHolder` (agent) | the planned holder serves corrupted bytes; the destination falls back, computes on the right bytes, the receipt records the fallback, and the destination announces the data |
 | `TestRelayOnlyHolderLargeMoveThenCompute` (agent) | a 1.5 MB dataset from a relay-only holder through Message objects on the fake API client, computed on and recorded as `api-relay` |
 | `TestResultMovedBack` (agent) | the result pushed back to the holder, committed there under the result digest, acknowledged, recorded in the receipt and the result |
+| `TestWindowForms`, `TestTransfer` (plan) | recurring, cron (by hour and by weekday) and explicit windows, clipping, merging, a disruption with and without an end, an unscheduled link always up, `OpenAt`; malformed windows open nothing; a transfer in one window, whole in a later one when not resumable, split across two when resumable, refused when it does not fit |
+| `TestPlanAcrossWindows` (plan) | the move waits for the next window and runs inside it, the work starts after the arrival, wait and note recorded; with no windows the plan is as before; data named by zone and size waits too |
+| `TestDeadlineInfeasibleBecauseNextWindowIsLate` (plan) | a window that delivers the data only at the deadline, one after the deadline and a disrupted link: refused with `NoContact`, the reason names the link |
+| `TestMoveSplitAcrossTwoWindows` (plan) | a move longer than any window is split across two when resumable and refused when not |
+| `TestReturnInsideWindows` (plan) | a result that no window carries back in time is refused with `NoContact`; a later window carries it |
+| `TestListLinksCarriesContactPlan` (kube) | windows and a disruption survive the API and open where the object says |
+| `TestOutboxReleasesAtWindow`, `TestOutboxExpiryAndPolicy` | a bundle stays with the sender while the link is down and is released, delivered and acknowledged when the window opens; one whose window comes after its expiry is dropped; an unscheduled link sends at once; a refusal is immediate; a disrupted link holds bundles |
+| `TestResumeDigest` | a whole-object fetch stopped part way keeps its bytes and continues; a wrong prefix fails the digest |
+| `TestMoveSplitAcrossWindows`, `TestChunkedMoveSplitAcrossWindows` (agent) | the agent's move (whole and chunked into the store) runs in the first window until it closes and finishes in the second, no chunk arrives between them, the measured time excludes the wait; windows too short fail as such |
+| `TestDistance`, `TestBuiltinZones`, `TestParseZonesRejectsMalformed` (locate) | great-circle distance and the light bound; cities inside their zones and in no other, Brussels and Geneva outside FR and DE; malformed GeoJSON refused, multipolygons read |
+| `TestRegionRelate` (locate) | a disc inside France with its margin, one straddling the border and the Channel, two straddling discs whose intersection is inside, a disc around London outside, disjoint discs empty, nested discs, a notch of the outline reaching into a region whose boundary is all inside |
+| `TestHonestSubstrateIsAttested` (locate) | simulated round trips (light in fibre over a route 1.2 times the great circle, plus 0.2 ms) from four French anchors to a substrate in Orléans: attested in FR/EU with confidence 1, expiry an hour after the oldest measurement; the same measurements refute DE |
+| `TestLyingSubstrateIsRefused` (locate) | a substrate in London declaring FR: refuted with an anchor in London, not attested with French anchors only, not attested behind a proxy in Orléans that relays to the key; every disc still holds the true position |
+| `TestForgedAndReplayedMeasurementsRejected` (locate) | a round trip shrunk after signing, another target's measurement, an answer by another key, an old answer to a new nonce (also re-signed by the anchor), an untrusted anchor; stale and future measurements; expired, moved and untrusted anchor declarations |
+| `TestCheckEdges` (locate) | the newest measurement per anchor counts, too few anchors, an unknown zone, an anchor declared in the wrong place making the discs miss |
+| `TestLocateChallenge`, `TestLocateChallengeMustBeSignedByPeer` (identity) | the challenge over real TLS on localhost (about 0.15 ms, so within 15 km); the answer bound to the nonce and the anchor; a target that does not answer, one reachable only through the relay, one replaying an earlier answer and one answering with another key fail; challenges unsigned, signed by another identity or for another target are refused |
+| `TestAttestationEndToEnd` (locate) | two anchors declared 15 km apart measure three real identity endpoints on localhost, record signed measurements in Attestation objects, a holder with the attested-receiver policy serves the substrate declaring FR and refuses the one declaring GB and the one never measured; a measurement altered in the object no longer counts |
+| `TestRequireAttestedLocation` (plan), `TestWithAttestations` (scheduler) | only attested substrates are planned when asked, others dropped with `LocationNotAttested` and why; the scheduler verifies measurements itself: honest attested, a liar, a stale one, an unmeasured one and an operator under another jurisdiction than the territory not |
 
 `go test ./pkg/relay` (on the client-go fake dynamic client):
 
@@ -639,25 +875,37 @@ carry the same CRDs as `deploy/crds.yaml`.
   semantics are design.
 - **Delay-tolerant delivery.** Ranged resume survives a break of seconds to
   minutes; bundles in the mailbox survive a recipient that is away for
-  hours, up to their expiry. Bundle Protocol v7 itself (its wire format,
-  routing through several custodians, links scheduled in advance) is
-  design.
+  hours, up to their expiry; links carry contact plans, moves and returns
+  are planned and run inside their windows, and bundles wait for them.
+  Bundle Protocol v7 itself (its wire format, routing through several
+  custodians and choosing a path across several scheduled links, as
+  Contact Graph Routing does) is design. Windows are declared, not
+  learned; the choice among replicas does not weigh their links' windows;
+  a stream already in the mailbox is not held back when a window closes;
+  fallback holders are fetched from without regard to windows.
 - **Replacing kube-proxy and the CNI.** The identity endpoint runs over
   whatever IP network the site has. Pod networking, Services and
   NetworkPolicy are untouched; enforcement of identity policy in the
   datapath (for example with eBPF), and the absence of a cluster-wide flat
   address space, are design.
-- **Proof of location.** Jurisdiction is declared, not attested.
+- **Proof of location beyond delay.** Location is attested by delay
+  measurements on request (`spec.attestedLocation`, `-require-attested`);
+  it is not required by default. Anchors are trusted and declared by hand;
+  hardware attestation of the anchors (TPM, confidential computing), many
+  independent anchor operators, outlines finer than the shipped coarse
+  ones, and routing-aware bounds tighter than the light bound are design.
+  The measurements were exercised on localhost and with simulated round
+  trips, not yet between sites.
 
 ## Relation to the article's network section
 
 | Point of the article | Status |
 |---|---|
 | 1. Addressing by identity, not by IP | Implemented for substrates: address, resolution, re-resolution after a move. Workloads and data: design |
-| 2. Link as an object with a price | Implemented earlier (`Link`, TC-17) |
+| 2. Link as an object with a price | Implemented earlier (`Link`, TC-17), now with contact windows and disruptions that the planner, the moves and the bundles keep to |
 | 3. Data movement as a planned operation | Implemented for one content-addressed dataset with replicas: the plan carries a move step from the cheapest holder with fallbacks, the destination executes it by identity chunk by chunk (resumable, also through the mailbox) before computing, the digest is checked per chunk and end to end, the receipt records it, measured moves correct the link's time, and a requested return of the result is a priced step |
 | 4. Transport by context | Design |
-| 5. Policy by purpose and jurisdiction | Implemented in the planner and now also at the sending agent, by authenticated identity |
+| 5. Policy by purpose and jurisdiction | Implemented in the planner and at the sending agent, by authenticated identity; the jurisdiction can be required to be attested by delay measurements |
 | 6. Mutual authentication by default | Implemented on the identity channel (TLS 1.3 with identity keys; relay messages sealed to the recipient and signed by the sender); the rest of the cluster network is unchanged |
 | 7. No global flat address space | Partly: the identity channel needs only that the endpoint be reachable, or the API server for the relay; the cluster's own pod network stays as it is |
 
