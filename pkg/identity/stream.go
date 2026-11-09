@@ -763,6 +763,9 @@ func (c *Client) streamOnce(ctx context.Context, mv *Moved, rec Record, digest s
 	}()
 	lastSeen, lastNext, acked := time.Now(), -1, time.Time{}
 	for {
+		if err := ctx.Err(); err != nil {
+			return in.m, err
+		}
 		msgs, err := c.Relay.List(ctx, self, KindResponse, &n)
 		if err != nil {
 			return in.m, err
