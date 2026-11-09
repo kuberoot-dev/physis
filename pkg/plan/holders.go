@@ -62,7 +62,7 @@ func (env *Env) price(r *Request, dataJur []string, from string, bytes float64, 
 			return movement{}, reason.JurisdictionNotAllowed, fmt.Sprintf("%s: the path %s crosses jurisdiction %s", s.Name, l.Name, bad)
 		}
 	}
-	m := movement{link: l, from: from, joules: bytes * l.JPerByte}
+	m := movement{link: l, from: from, joules: bytes * l.JPerByte, moves: true, resumable: r.Data == nil || r.Data.Resumable}
 	if l.BytesPerSecond > 0 {
 		m.modelSeconds = bytes/l.BytesPerSecond + l.LatencySeconds
 		m.seconds = m.modelSeconds

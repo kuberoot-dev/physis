@@ -40,6 +40,7 @@ import (
 	"github.com/kuberoot-dev/physis/pkg/instances"
 	"github.com/kuberoot-dev/physis/pkg/kube"
 	"github.com/kuberoot-dev/physis/pkg/learn"
+	"github.com/kuberoot-dev/physis/pkg/locate"
 	"github.com/kuberoot-dev/physis/pkg/plan"
 	"github.com/kuberoot-dev/physis/pkg/receipt"
 	"github.com/kuberoot-dev/physis/pkg/run"
@@ -86,11 +87,14 @@ type agent struct {
 	priv ed25519.PrivateKey
 	// fetchBackoff is the pause between attempts of a move (0: default).
 	fetchBackoff time.Duration
+	// loc judges location attestations (-require-attested, -anchor).
+	loc *locate.Source
 	// relayWait bounds a stall of a move through the mailbox (0: default).
 	relayWait time.Duration
 	// returning are the senders of results moved back and not yet
 	// acknowledged.
 	returning []*identity.Server
+	agentIdentities
 }
 
 // pending is a finished run whose report has not reached the API server.
@@ -145,6 +149,7 @@ func main() {
 		}
 		a.signer = receipt.NewSigner(priv, seq, head)
 		a.priv = priv
+		a.startPrekeys(priv)
 		if *fetchAddr != "" {
 			if err := a.fetchOnce(ctx, priv); err != nil {
 				log.Fatal(err)
@@ -160,14 +165,16 @@ func main() {
 		// The box key is published whenever the key is in the agent, so
 		// that relayed answers and bundles can be sealed to this identity
 		// even when it serves nothing itself.
+		a.startSVID(ctx, priv)
 		a.boxKey, a.boxKeySig = identity.PublishBoxKey(priv)
 		a.endpoints = a.serveIdentity(priv)
+		a.startAnchor(priv)
 	}
-	if *deviceCmd != "" && (*listen != "" || *fetchAddr != "" || *relayOn || *sendAddr != "") {
+	if *deviceCmd != "" && (*listen != "" || *fetchAddr != "" || *relayOn || *sendAddr != "" || *anchorOn) {
 		// The identity's key stays inside the device core; serving the
 		// identity over TLS or opening sealed messages in the agent would
 		// need it outside.
-		log.Fatal("-listen, -relay, -fetch and -send need the key in the agent; they do not combine with -device")
+		log.Fatal("-listen, -relay, -fetch, -send and -anchor need the key in the agent; they do not combine with -device")
 	}
 	a.loadOutbox()
 	go a.refreshGrid()
@@ -309,7 +316,8 @@ func (a *agent) heartbeat(ctx context.Context) {
 	seq, head := a.signer.Head()
 	s := &kube.Substrate{Spec: v1.SubstrateSpec{Physics: *physics, Zone: *zone, Operator: *operator, Jurisdiction: *jurisdiction, Emulated: a.model.Emulated, Slots: *slots, Model: params(a.model)},
 		Status: v1.SubstrateStatus{Agent: hostname(), Heartbeat: time.Now().UTC(), PublicKey: a.signer.PublicKey(), ChainSeq: seq, ChainHead: head, Running: len(a.sem), Endpoints: a.endpoints,
-			BoxKey: a.boxKey, BoxKeySignature: a.boxKeySig, Holds: a.holds()}}
+			BoxKey: a.boxKey, BoxKeySignature: a.boxKeySig, Holds: a.holds(),
+			Prekeys: a.publishedPrekeys()}}
 	s.Meta.Name = *name
 	if cur, err := a.c.GetSubstrate(ctx, *name); err == nil {
 		s.Meta = cur.Meta
@@ -351,6 +359,12 @@ func hostname() string { h, _ := os.Hostname(); return h }
 
 func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 	pl := p.Status.Plan
+	// Who asked, before anything moves or runs (identities.go).
+	wl, ok := a.checkSubmission(ctx, p)
+	if !ok {
+		return
+	}
+	defer a.workloadSVID(ctx, p)()
 	// The data first: a problem that names its dataset by content is
 	// computed only on bytes that match the digest, moved here if the plan
 	// says so. A failed move returns the work to the pool.
@@ -417,6 +431,7 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 	if p.Spec.Data != nil {
 		r.DataDigest = p.Spec.Data.Digest
 	}
+	bindWorkload(&r, p, wl)
 	a.mu.Lock()
 	if s := a.grid; s != nil {
 		d := time.Duration(res.Device.Seconds * float64(time.Second))

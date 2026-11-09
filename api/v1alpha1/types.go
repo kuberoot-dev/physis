@@ -67,12 +67,32 @@ type SubstrateStatus struct {
 	// verify and nothing is sealed to it.
 	BoxKey          string `json:"boxKey,omitempty"`
 	BoxKeySignature string `json:"boxKeySignature,omitempty"`
+	// Prekeys are short-lived X25519 keys signed by the identity key,
+	// published when the agent runs with -prekeys. A sender mixes the
+	// freshest one into the sealing of a relayed message, and the agent
+	// erases its private part when it expires, so a message sealed to it
+	// cannot be opened afterwards even with the identity key (forward
+	// secrecy, package identity).
+	Prekeys []Prekey `json:"prekeys,omitempty"`
 	// Holds are the content digests this substrate keeps in its chunk
 	// store and serves, newest first (at most MaxHolds): it announces
 	// itself as a holder of them, and the scheduler counts it among the
 	// holders of a spec.data with that digest. Published only by agents
 	// that serve their identity (-listen or -relay).
 	Holds []string `json:"holds,omitempty"`
+}
+
+// Prekey is one published signed prekey.
+type Prekey struct {
+	// ID is the first 8 bytes of the SHA-256 of Key, hex.
+	ID string `json:"id"`
+	// Key is the X25519 public key, hex.
+	Key string `json:"key"`
+	// Expires is when the agent erases the private part; a sender uses a
+	// prekey only for a message that expires before it.
+	Expires time.Time `json:"expires"`
+	// Signature (hex) is the identity key's over ID, Key and Expires.
+	Signature string `json:"signature"`
 }
 
 // MaxHolds bounds status.holds.
@@ -166,6 +186,38 @@ type ProblemSpec struct {
 	// Duplicate and status.duplicateOf naming it. Dry runs, and problems
 	// rejected as Duplicate or RateLimited, do not hold a RequestID.
 	RequestID string `json:"requestID,omitempty"`
+	// AttestedLocation asks for substrates whose declared zone, and so the
+	// jurisdiction of its territory, is attested by delay measurements
+	// from trusted anchors (an Attestation, package locate), not only
+	// declared. Others are dropped with reason code LocationNotAttested.
+	AttestedLocation bool `json:"attestedLocation,omitempty"`
+	// Submission is the submitter's signature over the problem (package
+	// submit): the key of a person or of an agent the mandate delegates
+	// to signs the namespace, this spec without the submission, and the
+	// mandate's identity. Required when the scheduler or the agent runs
+	// with -require-signed; checked whenever present.
+	Submission *Submission `json:"submission,omitempty"`
+}
+
+// Submission is who asked for the work, provably.
+type Submission struct {
+	// Signer is the address (physis:...) of the key that signed.
+	Signer string `json:"signer"`
+	// Mandate is the identity of the mandate it was signed under,
+	// "mandate:sha256:..." (the content address of spec.mandate's object).
+	Mandate string `json:"mandate"`
+	// Signature (base64) is the signer's over the workload identity.
+	Signature string `json:"signature"`
+}
+
+// WorkloadIdentity is what the scheduler verified of a signed problem; the
+// receipt records the same.
+type WorkloadIdentity struct {
+	// ID is the workload's identity, "workload:sha256:..." over the
+	// namespace, the spec and the mandate's identity.
+	ID      string `json:"id"`
+	Signer  string `json:"signer"`
+	Mandate string `json:"mandate"`
 }
 
 // DataRef names a dataset by what it is rather than where it is.
@@ -241,6 +293,9 @@ type ProblemStatus struct {
 	// refused, gives up on data the holder serves corrupted, and gives up
 	// after MaxMoveFailures.
 	MoveFailures []MoveFailure `json:"moveFailures,omitempty"`
+	// Workload is the identity of a signed problem, once the scheduler
+	// verified its submission against the mandate.
+	Workload *WorkloadIdentity `json:"workload,omitempty"`
 }
 
 // MaxMoveFailures is how many failed moves a problem survives before the
@@ -296,6 +351,11 @@ type LinkSpec struct {
 	BytesPerSecond    float64  `json:"bytesPerSecond,omitempty"`
 	PathJurisdictions []string `json:"pathJurisdictions,omitempty"`
 	Source            string   `json:"source"`
+	// Windows are the link's contact plan (link.go): when it carries data.
+	// Empty means always. Disrupted, when set, is a stretch in which it
+	// carries nothing whatever the plan says.
+	Windows   []LinkWindow    `json:"windows,omitempty"`
+	Disrupted *LinkDisruption `json:"disrupted,omitempty"`
 }
 
 // MessageSpec is one relayed message between identities (package identity):
@@ -312,7 +372,10 @@ type MessageSpec struct {
 	Kind string `json:"kind"`
 	// Nonce (hex) ties a response to its request, and the parts of a
 	// bundle to each other and to their acknowledgement.
-	Nonce     string    `json:"nonce"`
+	Nonce string `json:"nonce"`
+	// Prekey (hex) names the recipient's signed prekey the payload was
+	// also sealed to; empty when it was sealed to the box key alone.
+	Prekey    string    `json:"prekey,omitempty"`
 	Payload   []byte    `json:"payload"`
 	Signature []byte    `json:"signature"`
 	Expires   time.Time `json:"expires"`

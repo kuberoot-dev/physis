@@ -34,6 +34,7 @@ import (
 	"github.com/kuberoot-dev/physis/pkg/instances"
 	"github.com/kuberoot-dev/physis/pkg/kube"
 	"github.com/kuberoot-dev/physis/pkg/learn"
+	"github.com/kuberoot-dev/physis/pkg/locate"
 	"github.com/kuberoot-dev/physis/pkg/mandate"
 	"github.com/kuberoot-dev/physis/pkg/plan"
 	"github.com/kuberoot-dev/physis/pkg/reason"
@@ -60,6 +61,7 @@ type scheduler struct {
 	grid  *grid.Provider
 	seen  map[string]bool // problems whose results were folded into the store
 	limit *rateLimiter
+	loc   *locate.Source // location attestation, made when first needed
 }
 
 func main() {
@@ -96,6 +98,7 @@ func main() {
 		}
 	}()
 	ctx := context.Background()
+	go s.runMailbox(ctx)
 	// The level's Lease is renewed on its own clock: a reconcile pass on a
 	// busy or CPU-limited scheduler can outlast the staleness window, and the
 	// other levels would take it for gone.
@@ -319,6 +322,9 @@ func (s *scheduler) plan(ctx context.Context, p *kube.Problem, subs []*kube.Subs
 			return
 		}
 	}
+	if !s.checkSubmission(ctx, p, m, now) {
+		return
+	}
 	shape, err := instances.Shape(p.Spec.Class, p.Spec.Instance)
 	if err != nil {
 		s.reject(ctx, p, err.Error(), nil, []string{reason.InvalidRequest})
@@ -370,6 +376,10 @@ func (s *scheduler) plan(ctx context.Context, p *kube.Problem, subs []*kube.Subs
 		for _, x := range p.Spec.Physics {
 			req.Pin.Physics = append(req.Pin.Physics, device.Physics(x))
 		}
+	}
+	if p.Spec.AttestedLocation {
+		req.RequireAttested = true
+		live = s.withAttestations(ctx, live, subs, now)
 	}
 	env := &plan.Env{Substrates: live, Grid: g, Learn: s.store, Now: now, PUE: 1.2, InterZoneJPerByte: *interZoneJB, IntraZoneJPerByte: *interZoneJB / 10, Links: s.links(ctx)}
 	d, err := plan.Plan(env, req)

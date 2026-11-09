@@ -81,9 +81,16 @@ func VerifyBoxKey(id ID, keyHex, sigHex string) (*ecdh.PublicKey, error) {
 	return k, nil
 }
 
-// sealKey derives the one-time AEAD of a message.
-func sealKey(shared, eph []byte, from, to ID, box *ecdh.PublicKey) (cipher.AEAD, error) {
-	k, err := hkdf.Key(sha256.New, shared, eph, string(message("seal", from[:], to[:], box.Bytes())), 32)
+// sealKey derives the one-time AEAD of a message. With a prekey, the
+// secret is both agreements, ephemeral with box key and ephemeral with
+// prekey, and the derivation is bound to the prekey too.
+func sealKey(shared, eph []byte, from, to ID, box *ecdh.PublicKey, pk *ecdh.PublicKey) (cipher.AEAD, error) {
+	info := message("seal", from[:], to[:], box.Bytes())
+	if pk != nil {
+		p := prekeyIDOf(pk)
+		info = message("seal-prekey", from[:], to[:], box.Bytes(), pk.Bytes(), p[:])
+	}
+	k, err := hkdf.Key(sha256.New, shared, eph, string(info), 32)
 	if err != nil {
 		return nil, err
 	}
@@ -95,8 +102,9 @@ func sealKey(shared, eph []byte, from, to ID, box *ecdh.PublicKey) (cipher.AEAD,
 }
 
 // seal encrypts plain from priv's identity to the identity to, whose box
-// key is box; aad is authenticated but not encrypted.
-func seal(priv ed25519.PrivateKey, to ID, box *ecdh.PublicKey, aad, plain []byte) ([]byte, error) {
+// key is box, and also to its prekey pk when there is one; aad is
+// authenticated but not encrypted.
+func seal(priv ed25519.PrivateKey, to ID, box *ecdh.PublicKey, pk *Prekey, aad, plain []byte) ([]byte, error) {
 	if box == nil {
 		return nil, fmt.Errorf("%w: %s", ErrNoBoxKey, to.Short())
 	}
@@ -108,16 +116,25 @@ func seal(priv ed25519.PrivateKey, to ID, box *ecdh.PublicKey, aad, plain []byte
 	if err != nil {
 		return nil, err
 	}
+	var pub *ecdh.PublicKey
+	if pk != nil {
+		s2, err := eph.ECDH(pk.Public)
+		if err != nil {
+			return nil, err
+		}
+		shared, pub = append(shared, s2...), pk.Public
+	}
 	epub := eph.PublicKey().Bytes()
-	aead, err := sealKey(shared, epub, Of(priv), to, box)
+	aead, err := sealKey(shared, epub, Of(priv), to, box, pub)
 	if err != nil {
 		return nil, err
 	}
 	return aead.Seal(epub, make([]byte, aead.NonceSize()), plain, aad), nil
 }
 
-// open decrypts what from sealed to priv's identity.
-func open(priv ed25519.PrivateKey, from ID, aad, sealed []byte) ([]byte, error) {
+// open decrypts what from sealed to priv's identity, and to the prekey p
+// of pks when p is not zero.
+func open(priv ed25519.PrivateKey, pks *PrekeyStore, p PrekeyID, from ID, aad, sealed []byte) ([]byte, error) {
 	const n = 32
 	if len(sealed) < n {
 		return nil, ErrNotSealedForUs
@@ -131,7 +148,19 @@ func open(priv ed25519.PrivateKey, from ID, aad, sealed []byte) ([]byte, error) 
 	if err != nil {
 		return nil, ErrNotSealedForUs
 	}
-	aead, err := sealKey(shared, sealed[:n], from, Of(priv), bk.PublicKey())
+	var pub *ecdh.PublicKey
+	if !p.IsZero() {
+		k, err := pks.private(p)
+		if err != nil {
+			return nil, err
+		}
+		s2, err := k.ECDH(epub)
+		if err != nil {
+			return nil, ErrNotSealedForUs
+		}
+		shared, pub = append(shared, s2...), k.PublicKey()
+	}
+	aead, err := sealKey(shared, sealed[:n], from, Of(priv), bk.PublicKey(), pub)
 	if err != nil {
 		return nil, err
 	}

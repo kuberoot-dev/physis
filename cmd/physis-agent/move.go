@@ -173,9 +173,9 @@ func (a *agent) obtainData(ctx context.Context, p *kube.Problem) (*dataset, *rec
 	// A holder that publishes api-relay is moved from through the mailbox
 	// when it has no direct endpoint or that endpoint does not answer.
 	c := &identity.Client{Key: a.priv, Resolver: &identity.Resolver{Dir: a.directory()}, Relay: a.mailbox(), Backoff: a.fetchBackoff, RelayWait: a.relayWait,
-		Zone: *zone, Paths: localPaths(), Links: a.c.ListLinks}
+		Prekeys: a.prekeys, Peers: a.peers, Zone: *zone, Paths: localPaths(), Links: a.c.ListLinks}
 	fail := &moveError{code: reason.MoveFailed}
-	for _, src := range sources {
+	for i, src := range sources {
 		from, err := identity.Parse(src.from)
 		if err != nil {
 			fail.add(src.from, reason.InvalidRequest, fmt.Errorf("move step: %v", err))
@@ -184,8 +184,20 @@ func (a *agent) obtainData(ctx context.Context, p *kube.Problem) (*dataset, *rec
 		started := time.Now().UTC()
 		// The data keeps the jurisdictions it may go to: this agent, now a
 		// holder, passes it on under the same restriction.
-		m, err := c.FetchInto(ctx, from, d.Digest, store.CAS, d.Jurisdictions)
-		secs := time.Since(started).Seconds()
+		var m *identity.Moved
+		fetch := func(ctx context.Context) (err error) {
+			m, err = c.FetchInto(ctx, from, d.Digest, store.CAS, d.Jurisdictions)
+			return err
+		}
+		var secs float64
+		if i == 0 && len(mv.Windows) > 0 {
+			// A scheduled link: move only inside the planned windows; the
+			// chunks of one window stay in the store for the next.
+			secs, err = inWindows(ctx, mv.Windows, fetch)
+		} else {
+			err = fetch(ctx)
+			secs = time.Since(started).Seconds()
+		}
 		if err != nil {
 			log.Printf("%s/%s: moving %s from %s failed: %v", p.Meta.Namespace, p.Meta.Name, d.Digest, from.Short(), err)
 			fail.add(src.from, codeOf(err), err)
@@ -294,6 +306,12 @@ func (a *agent) returnResult(ctx context.Context, p *kube.Problem, out []byte, d
 	}
 	srv := a.identityServer(a.priv, *zone, store)
 	mb := a.mailbox()
+	if len(rt.Windows) > 0 {
+		// A scheduled link: the result is released when its window opens.
+		if err := waitUntil(ctx, rt.Windows[0].Start); err != nil {
+			return nil
+		}
+	}
 	started := time.Now().UTC()
 	b, err := srv.SendStream(ctx, mb, to, digest, *returnTTL, p.Spec.Jurisdictions)
 	if err != nil {

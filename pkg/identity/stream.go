@@ -322,7 +322,7 @@ func (s *Server) pump(ctx context.Context, mb Mailbox, st *outStream, now time.T
 	}
 	next := st.acked
 	for _, a := range acks {
-		b, err := readMessage(s.Key, a)
+		b, err := readMessage(s.Key, s.Prekeys, a)
 		mb.Delete(ctx, a)
 		if err != nil || a.From != st.to.ID || b.Digest != st.m.Digest {
 			continue
@@ -441,7 +441,7 @@ func (s *Server) ReceiveStreams(ctx context.Context, mb Mailbox, st *cas.Store, 
 	groups := map[streamKey]*group{}
 	var order []streamKey
 	for _, m := range msgs {
-		b, err := readMessage(s.Key, m)
+		b, err := readMessage(s.Key, s.Prekeys, m)
 		if err != nil {
 			s.logf("identity: dropped a stream message claiming %s: %v", m.From.Short(), err)
 			mb.Delete(ctx, m)
@@ -772,7 +772,7 @@ func (c *Client) streamOnce(ctx context.Context, mv *Moved, rec Record, digest s
 		}
 		in.seen = false
 		for _, msg := range msgs {
-			b, err := readMessage(c.Key, msg)
+			b, err := readMessage(c.Key, c.Prekeys, msg)
 			if err != nil || msg.From != rec.ID {
 				// Anyone can post to the mailbox; only the holder's own
 				// messages under this nonce count.

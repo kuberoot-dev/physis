@@ -85,7 +85,7 @@ func (t tcpTransport) Available() error {
 }
 
 func (t tcpTransport) open(_ context.Context, c *Client, addr string, want ID) (session, error) {
-	tc, err := clientTLS(c.Key, want)
+	tc, err := clientTLS(c.Key, want, c.Peers)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +181,7 @@ func quicConfig(handshake time.Duration) *quic.Config {
 }
 
 func (quicTransport) open(_ context.Context, c *Client, addr string, want ID) (session, error) {
-	tc, err := clientTLS(c.Key, want)
+	tc, err := clientTLS(c.Key, want, c.Peers)
 	if err != nil {
 		return nil, err
 	}

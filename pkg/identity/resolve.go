@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	v1 "github.com/kuberoot-dev/physis/api/v1alpha1"
 )
@@ -22,6 +23,9 @@ type Record struct {
 	// nil when the substrate publishes none or its signature does not
 	// verify.
 	BoxKey *ecdh.PublicKey
+	// Prekeys are the identity's unexpired signed prekeys whose signatures
+	// verify; empty when it publishes none (forward secrecy, prekey.go).
+	Prekeys []Prekey
 }
 
 // Endpoint returns the first endpoint of a transport.
@@ -46,6 +50,9 @@ func RecordOf(name string, spec v1.SubstrateSpec, status v1.SubstrateStatus) (Re
 		// A box key that the identity did not sign is ignored, not an
 		// error: the identity still resolves, and nothing is sealed to it.
 		r.BoxKey, _ = VerifyBoxKey(id, status.BoxKey, status.BoxKeySignature)
+	}
+	if r.BoxKey != nil {
+		r.Prekeys = VerifyPrekeys(id, status.Prekeys, time.Now())
 	}
 	return r, true
 }

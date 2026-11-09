@@ -33,7 +33,7 @@ func (l *QUICListener) Close() error {
 // ranged request is its own QUIC stream, so a lost packet delays one chunk,
 // not all of them.
 func (s *Server) StartQUIC(addr string) (*QUICListener, error) {
-	cfg, err := serverTLS(s.Key)
+	cfg, err := serverTLS(s.Key, s.Peers)
 	if err != nil {
 		return nil, err
 	}

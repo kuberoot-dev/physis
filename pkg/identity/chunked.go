@@ -34,7 +34,7 @@ func (s *Server) serveManifest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "an identity is required", http.StatusUnauthorized)
 		return
 	}
-	peer, err := peerID([][]byte{r.TLS.PeerCertificates[0].Raw})
+	peer, err := s.PeerOf(r.TLS)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 		return

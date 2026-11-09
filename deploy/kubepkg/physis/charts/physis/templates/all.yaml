@@ -6,14 +6,22 @@ metadata: {name: physis-scheduler, namespace: {{ $ns }}}
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: physis-agent, namespace: {{ $ns }}}
+{{- if .Values.mailboxPolicy.enabled }}{{ range .Values.fleet }}
+---
+# One ServiceAccount per agent, so that the mailbox policy can tell them
+# apart (templates/mailbox-policy.yaml).
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: physis-agent-{{ .name }}, namespace: {{ $ns }}}
+{{- end }}{{ end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: {name: physis-scheduler}
 rules:
 - {apiGroups: [physis.kuberoot.dev], resources: [problems, problems/status], verbs: [get, list, watch, update]}
-- {apiGroups: [physis.kuberoot.dev], resources: [substrates, mandates, receipts, links], verbs: [get, list, watch]}
-- {apiGroups: [""], resources: [configmaps], resourceNames: [principals], verbs: [get]}
+- {apiGroups: [physis.kuberoot.dev], resources: [substrates, mandates, receipts, links, attestations], verbs: [get, list, watch]}
+- {apiGroups: [""], resources: [configmaps], resourceNames: [principals, anchors], verbs: [get]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -23,6 +31,8 @@ rules:
 - {apiGroups: [physis.kuberoot.dev], resources: [substrates, substrates/status], verbs: [get, list, watch, create, update]}
 - {apiGroups: [physis.kuberoot.dev], resources: [receipts], verbs: [create, get]}
 - {apiGroups: [physis.kuberoot.dev], resources: [links], verbs: [get, list, watch]}
+- {apiGroups: [physis.kuberoot.dev], resources: [attestations], verbs: [get, list, watch, create, update]}
+- {apiGroups: [physis.kuberoot.dev], resources: [mandates], verbs: [get]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -34,7 +44,11 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata: {name: physis-agent}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: physis-agent}
-subjects: [{kind: ServiceAccount, name: physis-agent, namespace: {{ $ns }}}]
+subjects:
+- {kind: ServiceAccount, name: physis-agent, namespace: {{ $ns }}}
+{{- if $.Values.mailboxPolicy.enabled }}{{ range $.Values.fleet }}
+- {kind: ServiceAccount, name: physis-agent-{{ .name }}, namespace: {{ $ns }}}
+{{- end }}{{ end }}
 ---
 # Planning levels (-role global|site) announce themselves with Leases.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -56,12 +70,17 @@ kind: Role
 metadata: {name: physis-agent-keys, namespace: {{ $ns }}}
 rules:
 - {apiGroups: [""], resources: [secrets], verbs: [get, create]}
+- {apiGroups: [""], resources: [configmaps], resourceNames: [principals, anchors], verbs: [get]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata: {name: physis-agent-keys, namespace: {{ $ns }}}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: physis-agent-keys}
-subjects: [{kind: ServiceAccount, name: physis-agent, namespace: {{ $ns }}}]
+subjects:
+- {kind: ServiceAccount, name: physis-agent, namespace: {{ $ns }}}
+{{- if $.Values.mailboxPolicy.enabled }}{{ range $.Values.fleet }}
+- {kind: ServiceAccount, name: physis-agent-{{ .name }}, namespace: {{ $ns }}}
+{{- end }}{{ end }}
 ---
 # The relay's mailbox: Message objects in the agents' namespace. Whose a
 # message is, the signatures decide, not RBAC.
@@ -75,7 +94,11 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata: {name: physis-agent-mailbox, namespace: {{ $ns }}}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: physis-agent-mailbox}
-subjects: [{kind: ServiceAccount, name: physis-agent, namespace: {{ $ns }}}]
+subjects:
+- {kind: ServiceAccount, name: physis-agent, namespace: {{ $ns }}}
+{{- if $.Values.mailboxPolicy.enabled }}{{ range $.Values.fleet }}
+- {kind: ServiceAccount, name: physis-agent-{{ .name }}, namespace: {{ $ns }}}
+{{- end }}{{ end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -111,7 +134,7 @@ spec:
       containers:
       - name: scheduler
         image: {{ .Values.image }}
-        command: [/usr/local/bin/physis-scheduler, -learn, /etc/physis/learn.json, -system-namespace, {{ $ns }}]
+        command: [/usr/local/bin/physis-scheduler, -learn, /etc/physis/learn.json, -system-namespace, {{ $ns }}{{ if .Values.mailboxPolicy.enabled }}, -mailbox-identities, physis-mailbox-identities, -sweep-messages{{ end }}]
         resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 512Mi}}
         volumeMounts: [{name: cal, mountPath: /etc/physis}]
       volumes: [{name: cal, configMap: {name: physis-calibration}}]
@@ -127,7 +150,7 @@ spec:
   template:
     metadata: {labels: {app: physis-agent, substrate: {{ .name }}}}
     spec:
-      serviceAccountName: physis-agent
+      serviceAccountName: physis-agent{{ if $.Values.mailboxPolicy.enabled }}-{{ .name }}{{ end }}
       # Spread substrates over the cluster's machines; a cluster of one
       # machine is unaffected.
       topologySpreadConstraints:

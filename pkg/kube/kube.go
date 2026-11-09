@@ -282,8 +282,7 @@ func (c *Client) ListLinks(ctx context.Context) ([]plan.Link, error) {
 		if err != nil {
 			continue
 		}
-		out = append(out, plan.Link{Name: o.Meta.Name, From: o.Spec.From, To: o.Spec.To, JPerByte: o.Spec.JPerByte,
-			LatencySeconds: o.Spec.LatencySeconds, BytesPerSecond: o.Spec.BytesPerSecond, Jurisdictions: o.Spec.PathJurisdictions})
+		out = append(out, o.Spec.PlanLink(o.Meta.Name))
 	}
 	return out, nil
 }

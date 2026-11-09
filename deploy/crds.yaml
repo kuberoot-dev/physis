@@ -126,6 +126,18 @@ spec:
                 maxLength: 253
                 x-kubernetes-validations:
                 - {rule: self == oldSelf, message: requestID is immutable}
+              # Only substrates whose zone is attested by delay
+              # measurements (docs/network.md, "Location attestation").
+              attestedLocation: {type: boolean}
+              # Who asked, provably: the signature of a person's or a
+              # delegated agent's key (docs/network.md, "Workload and mandate identities").
+              submission:
+                type: object
+                required: [signer, mandate, signature]
+                properties:
+                  signer: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
+                  mandate: {type: string, pattern: '^mandate:sha256:[0-9a-f]{64}$'}
+                  signature: {type: string, format: byte, maxLength: 100}
           status: {type: object, x-kubernetes-preserve-unknown-fields: true}
 ---
 apiVersion: apiextensions.k8s.io/v1
@@ -220,6 +232,26 @@ spec:
               bytesPerSecond: {type: number, minimum: 0}
               pathJurisdictions: {type: array, items: {type: string}}
               source: {type: string}
+              # Contact plan (docs/network.md, "Contact windows"): when the
+              # link carries data, in UTC. No windows: always.
+              windows:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    start: {type: string, format: date-time}
+                    end: {type: string, format: date-time}
+                    periodSeconds: {type: number, minimum: 1}
+                    offsetSeconds: {type: number, minimum: 0}
+                    durationSeconds: {type: number, exclusiveMinimum: true, minimum: 0}
+                    cron: {type: string}
+              disrupted:
+                type: object
+                required: [since]
+                properties:
+                  since: {type: string, format: date-time}
+                  until: {type: string, format: date-time}
+                  reason: {type: string}
 ---
 # The identity relay's mailbox (docs/network.md): one sealed, signed message
 # per object. The API server stores bytes it can neither read nor forge.
@@ -256,8 +288,58 @@ spec:
               from: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
               kind: {type: string, enum: [request, response, bundle, ack, chunk, progress]}
               nonce: {type: string, pattern: '^[0-9a-f]{64}$'}
+              # The recipient's signed prekey mixed into the sealing (forward secrecy).
+              prekey: {type: string, pattern: '^[0-9a-f]{16}$'}
               # Sealed bytes, base64; at most identity.MaxSealedBytes.
               payload: {type: string, format: byte, maxLength: 480000}
               signature: {type: string, format: byte, maxLength: 100}
               expires: {type: string, format: date-time}
+          status: {type: object, x-kubernetes-preserve-unknown-fields: true}
+---
+# Where a substrate is, as delay measurements by trusted anchors show it
+# (docs/network.md, "Location attestation"): one per substrate, named after
+# it. Each anchor keeps its latest signed measurement in spec; status is the
+# verdict for people, and whoever relies on it recomputes it from spec.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: attestations.physis.kuberoot.dev
+spec:
+  group: physis.kuberoot.dev
+  scope: Cluster
+  names: {kind: Attestation, plural: attestations, singular: attestation, shortNames: [att]}
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    additionalPrinterColumns:
+    - {name: Status, type: string, jsonPath: .status.status}
+    - {name: Zone, type: string, jsonPath: .status.zone}
+    - {name: Confidence, type: number, jsonPath: .status.confidence}
+    - {name: Expires, type: date, jsonPath: .status.expires}
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            required: [substrate, identity]
+            properties:
+              substrate: {type: string}
+              identity: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
+              measurements:
+                type: array
+                maxItems: 64
+                items:
+                  type: object
+                  required: [anchor, target, nonce, answer, rttNanoseconds, probes, at, signature]
+                  properties:
+                    anchor: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
+                    target: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
+                    nonce: {type: string, pattern: '^[0-9a-f]{64}$'}
+                    answer: {type: string, format: byte, maxLength: 100}
+                    rttNanoseconds: {type: integer, minimum: 1}
+                    probes: {type: integer, minimum: 1}
+                    at: {type: string, format: date-time}
+                    signature: {type: string, format: byte, maxLength: 100}
           status: {type: object, x-kubernetes-preserve-unknown-fields: true}

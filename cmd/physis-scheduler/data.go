@@ -91,6 +91,9 @@ func dataFor(ctx context.Context, spec *v1.ProblemSpec, subs []*kube.Substrate, 
 	out := &plan.Data{Digest: d.Digest, Bytes: float64(d.Bytes), Jurisdictions: d.Jurisdictions}
 	seen := map[identity.ID]bool{}
 	var first *refusal
+	// Holders with a direct endpoint serve ranges, so a move from them can
+	// stop at the end of a contact window and continue in the next.
+	direct := true
 	for i, id := range listed {
 		if seen[id] {
 			continue
@@ -113,6 +116,9 @@ func dataFor(ctx context.Context, spec *v1.ProblemSpec, subs []*kube.Substrate, 
 			return nil, &refusal{reason.InvalidRequest, fmt.Sprintf("spec.dataZone %s disagrees with the zone %s of the holder of spec.data", spec.DataZone, rec.Zone)}
 		}
 		out.Holders = append(out.Holders, plan.Holder{Identity: id.String(), Substrate: rec.Substrate, Zone: rec.Zone})
+		if _, ok := rec.Endpoint(v1.TransportHTTPS); !ok {
+			direct = false
+		}
 	}
 	if len(out.Holders) == 0 {
 		return nil, first
@@ -122,6 +128,7 @@ func dataFor(ctx context.Context, spec *v1.ProblemSpec, subs []*kube.Substrate, 
 	}
 	h := out.Holders[0]
 	out.Holder, out.HolderSubstrate, out.Zone = h.Identity, h.Substrate, h.Zone
+	out.Resumable = direct
 	return out, nil
 }
 

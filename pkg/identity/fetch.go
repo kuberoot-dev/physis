@@ -53,6 +53,13 @@ type Client struct {
 	// DialTimeout bounds setting up a connection on one transport
 	// (default 10 s), so a dead transport falls back quickly.
 	DialTimeout time.Duration
+	// Peers, when set, also accepts a server that presents a chain other
+	// than a self-signed identity certificate, such as an X.509-SVID, if
+	// it maps to the identity asked for (package svid).
+	Peers PeerMapper
+	// Prekeys, when set, holds this identity's signed prekeys, so that
+	// answers sealed to them through the relay open.
+	Prekeys *PrekeyStore
 	// MoveChunkSize is the chunk size FetchInto asks manifests in
 	// (default cas.DefaultChunkSize, which also fits the mailbox).
 	MoveChunkSize int64
@@ -173,8 +180,29 @@ func (c *Client) FetchDigest(ctx context.Context, from ID, digest string) (*Fetc
 // fetch gets name from an identity; want, when set, is the digest the
 // content must have.
 func (c *Client) fetch(ctx context.Context, from ID, name, want string) (*Fetched, error) {
-	c.defaults()
 	f := &Fetched{Digest: want}
+	if err := c.fetchInto(ctx, from, name, f); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// ResumeDigest fetches the content f.Digest from an identity into f,
+// continuing after the bytes f already holds, which must be a prefix of
+// that content. On an error f keeps every byte received so far, so a move
+// stopped at the end of a contact window continues in the next one with
+// another call; only a complete result is checked against the digest and
+// returned without error.
+func (c *Client) ResumeDigest(ctx context.Context, from ID, f *Fetched) error {
+	if !IsDigest(f.Digest) {
+		return fmt.Errorf("identity: %q is not a content digest (sha256:<64 hex>)", f.Digest)
+	}
+	return c.fetchInto(ctx, from, f.Digest, f)
+}
+
+// fetchInto gets name from an identity into f, after the bytes f holds.
+func (c *Client) fetchInto(ctx context.Context, from ID, name string, f *Fetched) error {
+	c.defaults()
 	conns := newSessions(c, from)
 	defer conns.closeAll()
 	var rec Record
@@ -190,7 +218,7 @@ func (c *Client) fetch(ctx context.Context, from ID, name, want string) (*Fetche
 				f.Failures = append(f.Failures, last)
 				select {
 				case <-ctx.Done():
-					return nil, ctx.Err()
+					return ctx.Err()
 				case <-time.After(c.Backoff):
 				}
 			}
@@ -206,10 +234,7 @@ func (c *Client) fetch(ctx context.Context, from ID, name, want string) (*Fetche
 			cand, direct := conns.next(choice.Candidates)
 			if !direct {
 				if relayed, err := c.viaRelayInto(ctx, f, rec, name); relayed {
-					if err != nil {
-						return nil, err
-					}
-					return f, nil
+					return err
 				}
 				last = fmt.Errorf("%w for %s (substrate %s)", ErrNoEndpoint, from.Short(), rec.Substrate)
 				continue
@@ -224,7 +249,7 @@ func (c *Client) fetch(ctx context.Context, from ID, name, want string) (*Fetche
 			if err != nil {
 				var p permanent
 				if errors.As(err, &p) {
-					return nil, p.error
+					return p.error
 				}
 				// A stale connection to the old endpoint must not be
 				// reused, and the next attempt prefers another transport.
@@ -235,7 +260,7 @@ func (c *Client) fetch(ctx context.Context, from ID, name, want string) (*Fetche
 				continue
 			}
 			if len(chunk) == 0 && size > int64(len(f.Data)) {
-				return nil, fmt.Errorf("identity: %s: empty range before the end", name)
+				return fmt.Errorf("identity: %s: empty range before the end", name)
 			}
 			if f.Digest == "" {
 				f.Digest = etag
@@ -253,18 +278,15 @@ func (c *Client) fetch(ctx context.Context, from ID, name, want string) (*Fetche
 			// publishes api-relay is asked through the mailbox.
 			f.Failures = append(f.Failures, last)
 			if relayed, err := c.viaRelayInto(ctx, f, rec, name); relayed {
-				if err != nil {
-					return nil, err
-				}
-				return f, nil
+				return err
 			}
-			return nil, fmt.Errorf("identity: fetch %s from %s: %w", name, from.Short(), last)
+			return fmt.Errorf("identity: fetch %s from %s: %w", name, from.Short(), last)
 		}
 	}
 	if Digest(f.Data) != f.Digest {
-		return nil, fmt.Errorf("%w: %s, expected %s", ErrDigestMismatch, name, f.Digest)
+		return fmt.Errorf("%w: %s, expected %s", ErrDigestMismatch, name, f.Digest)
 	}
-	return f, nil
+	return nil
 }
 
 // chunk asks for the bytes of name from offset on, at most one chunk. It

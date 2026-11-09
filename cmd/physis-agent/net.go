@@ -185,7 +185,7 @@ func (a *agent) sendOnce(ctx context.Context, priv ed25519.PrivateKey) error {
 	}
 	srv, _ := a.ownServer(priv)
 	mb := a.mailbox()
-	b, err := srv.SendBundle(ctx, mb, to, name, *sendTTL)
+	b, err := releaseAtWindow(ctx, srv, mb, to, name, *sendTTL)
 	if err != nil {
 		return err
 	}
@@ -245,7 +245,7 @@ func (a *agent) fetchOnce(ctx context.Context, priv ed25519.PrivateKey) error {
 	if err != nil {
 		return err
 	}
-	c := &identity.Client{Key: priv, Resolver: &identity.Resolver{Dir: a.directory()}, Relay: a.mailbox(), Zone: *zone, Paths: localPaths(), Links: a.c.ListLinks}
+	c := &identity.Client{Key: priv, Resolver: &identity.Resolver{Dir: a.directory()}, Relay: a.mailbox(), Prekeys: a.prekeys, Peers: a.peers, Zone: *zone, Paths: localPaths(), Links: a.c.ListLinks}
 	f, err := c.Fetch(ctx, from, name)
 	if err != nil {
 		return err
@@ -275,6 +275,8 @@ func splitList(s string) []string {
 // serving store under the path policy of the declared links. Objects are
 // served by name and by content digest alike.
 func (a *agent) identityServer(priv ed25519.PrivateKey, zone string, store identity.Store) *identity.Server {
-	return &identity.Server{Key: priv, Zone: zone, Resolver: &identity.Resolver{Dir: a.directory()},
-		Store: store, Links: a.c.ListLinks, Logf: log.Printf}
+	srv := &identity.Server{Key: priv, Zone: zone, Resolver: &identity.Resolver{Dir: a.directory()},
+		Store: store, Links: a.c.ListLinks, Logf: log.Printf, Prekeys: a.prekeys, Peers: a.peers}
+	a.locateOptions(srv)
+	return srv
 }
