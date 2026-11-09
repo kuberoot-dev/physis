@@ -42,6 +42,8 @@ type agentIdentities struct {
 	// peers maps peers that present X.509-SVIDs to identities; nil
 	// without an SVID trust bundle.
 	peers identity.PeerMapper
+	// svid is the SPIFFE state; nil without -svid-ca.
+	svid *svidState
 
 	pkMu      sync.Mutex
 	published []v1.Prekey

@@ -157,6 +157,7 @@ func main() {
 		// The box key is published whenever the key is in the agent, so
 		// that relayed answers and bundles can be sealed to this identity
 		// even when it serves nothing itself.
+		a.startSVID(ctx, priv)
 		a.boxKey, a.boxKeySig = identity.PublishBoxKey(priv)
 		a.endpoints = a.serveIdentity(priv)
 	}
@@ -352,6 +353,7 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 	if !ok {
 		return
 	}
+	defer a.workloadSVID(ctx, p)()
 	// The data first: a problem that names its dataset by content is
 	// computed only on bytes that match the digest, moved here if the plan
 	// says so. A failed move returns the work to the pool.

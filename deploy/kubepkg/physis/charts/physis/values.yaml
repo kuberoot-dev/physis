@@ -29,3 +29,8 @@ agentSpread: ScheduleAnyway
 principals: {}
 # Install the default priced network paths between the zones (deploy/links.yaml).
 installLinks: true
+# The SPIFFE trust domain: physis-ca issues X.509-SVIDs to physis identities
+# (deploy/spiffe.yaml, docs/network.md). Off by default.
+spiffe:
+  enabled: false
+  trustDomain: physis.local
