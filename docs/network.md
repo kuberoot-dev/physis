@@ -805,7 +805,7 @@ endpoint, and A fetched again by the same address.
 
 | Test | What it checks |
 |---|---|
-| `TestGoldenCluster` | a cluster dump (`testdata/cluster.yaml`) to bindings, services, policies, peers and problems (`cluster.summary`), the nftables script (`cluster.nft`, accepted by `nft -c` on kernel 6.8) and the tunnel configuration (`cluster.uapi`) |
+| `TestGoldenCluster` | a cluster dump (`testdata/cluster.yaml`) to bindings, services, policies, peers and problems (`cluster.summary`), the nftables script (`cluster.nft`, accepted by `nft -c` on kernels 6.8 and 6.17) and the tunnel configuration (`cluster.uapi`) |
 | `TestWireGuardKeyIsTheBoxKey`, `TestWireGuardKeyMustBeSignedByTheIdentity` | the tunnel key is the published box key; two nodes agree on a secret; another identity's box key or signature is refused |
 | `TestPoolAllocates`, `TestPoolDoesNotReuseAtOnce`, `TestPoolConcurrent`, `TestPoolRetain`, `TestPoolRejects` | addresses skip network, node and broadcast; repeated ADD and DEL; exhaustion; round robin; 40 concurrent plugin processes; GC; bad ranges and owners |
 | `TestParseConf`, `TestNetworkListIsReadByThePlugin`, `TestRecords`, `TestPrefixesDoNotOverlap` | CNI configuration (versions, type, subnet, dataDir, MTU); the daemon's network list read back by the plugin; records; interface names |

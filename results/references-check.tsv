@@ -2,6 +2,18 @@ key	url	status	title
 legallo2023	https://www.hpcwire.com/off-the-wire/ibm-develops-a-new-64-core-mixed-signal-in-memory-computing-chip/	200	HPCwire - Since 1987 – Covering the Fastest Computers in the World and the People Who Run Them
 ambrogio2023	https://www.nature.com/articles/s41586-023-06337-5	200	An analog-AI chip for energy-efficient speech recognition and transcription | Nature
 horowitz2014	https://www.Gwern.net/doc/cs/hardware/2014-horowitz-2.pdf	200	(pdf)
+jouppi2017tpu	https://arxiv.org/abs/1704.04760	200	[1704.04760] In-Datacenter Performance Analysis of a Tensor Processing Unit
+jouppi2023tpuv4	https://arxiv.org/abs/2304.01433	200	[2304.01433] TPU v4: An Optically Reconfigurable Supercomputer for Machine Learning with Hardware Support for Embeddings
+abts2020tsp	https://mlhardware.github.io/2020/groq.pdf	200	(pdf)
+cerebras2024wse3	https://www.cerebras.ai/press-release/cerebras-announces-third-generation-wafer-scale-engine	200	Cerebras Systems Unveils World’s Fastest AI Chip with Whopping 4 Trillion Transistors - Cerebras
+prabhakar2024sn40l	https://arxiv.org/abs/2405.07518	200	[2405.07518] SambaNova SN40L: Scaling the AI Memory Wall with Dataflow and Composition of Experts
+gomezluna2022upmem	https://arxiv.org/abs/2105.03814	200	[2105.03814] Benchmarking a New Paradigm: An Experimental Analysis of a Real Processing-in-Memory Architecture
+micikevicius2022fp8	https://arxiv.org/abs/2209.05433	200	[2209.05433] FP8 Formats for Deep Learning
+rouhani2023mx	https://arxiv.org/abs/2310.10537	200	[2310.10537] Microscaling Data Formats for Deep Learning
+alaghi2013survey	https://homes.cs.washington.edu/~armin/ACM_TECS_2013.pdf	200	(pdf)
+kanerva2009hdc	https://cs.uwaterloo.ca/~jhoey/teaching/cogsci600/papers/Kanerva09.pdf	200	(pdf)
+karunaratne2020inmemory	https://arxiv.org/abs/1906.01548	200	[1906.01548] In-memory hyperdimensional computing
+podobas2020cgra	https://arxiv.org/abs/2004.04509	200	[2004.04509] A Survey on Coarse-Grained Reconfigurable Architectures from a Performance Perspective
 singh2024	https://arxiv.org/html/2304.05949v3	200	CMOS + stochastic nanomagnets: heterogeneous computers for probabilistic inference and learning
 tatsumura2019	https://fpl2019.bsc.es/sites/default/files/uploaded/A12.FPL2019-slides-FPGABasedSimulatedBifurcation.pdf	200	Making sure you're not a bot!
 cim2018	https://ideas.repec.org/a/nat/natcom/v9y2018i1d10.1038_s41467-018-07328-1.html	200	Understanding dynamics of coherent Ising machines through simulation of large-scale 2D Ising models
@@ -17,7 +29,7 @@ cl1power	https://heise.de/-10312614	200	CL1 is the first commercial computer wit
 finalspark	https://www.tomshardware.com/pc-components/cpus/worlds-first-bioprocessor-uses-16-human-brain-organoids-for-a-million-times-less-power-consumption-than-a-digital-chip	200	World's first bioprocessor uses 16 human brain organoids for ‘a million times less power’ consumption than a digital chip | Tom's Hardware
 vaire	https://www.sciencenews.org/article/computer-chip-reuses-energy	200	This experimental computer chip reuses energy
 vaire	https://www.techradar.com/pro/more-like-a-pendulum-than-a-hammer-the-ai-chip-that-can-reuse-its-own-energy-reaches-proof-of-concept-stage-but-i-dont-think-it-will-be-enough-to-convince-hyperscalers-to-invest	200	Vaire Computing’s Ice River chip reuses energy and cuts energy waste in proof of concept test | TechRadar
-extropic	https://extropic.ai/writing/from-one-to-one-billion	200	
+extropic	https://extropic.ai/writing/from-one-to-one-billion	200	From One to One Billion: Torx, Thermalizers, and Z1 - Extropic
 mcmahon	https://mcmahon.aep.cornell.edu/aspen/2024/slides/Wright.pdf	200	(pdf)
 metamaterial2026	https://advanced.onlinelibrary.wiley.com/doi/10.1002/adma.74376	403	
 ackley	https://highscalability.com/pursue-robust-indefinite-scalability-with-the-movable-feast/	200	Pursue robust indefinite scalability with the Movable Feast Machine - High Scalability -
@@ -55,7 +67,7 @@ mlir	https://arxiv.org/abs/2002.11054	200	[2002.11054] MLIR: A Compiler Infrastr
 cxl-dc	https://www.hpcwire.com/off-the-wire/panmnesia-and-meta-outline-cxl-fabric-spanning-entire-ai-data-centers/	200	HPCwire - Since 1987 – Covering the Fastest Computers in the World and the People Who Run Them
 cxl-dc	https://www.nature.com/articles/s44287-026-00315-5	200	One-chip-like datacenter design enabled by CXL-based scale-up fabrics | Nature Reviews Electrical Engineering
 ocp2026	https://www.datacenterfrontier.com/hyperscale/article/55411534/ocp-2026-agentic-ai-pushes-the-data-center-from-chip-to-grid	200	OCP 2026: Agentic AI Pushes the Data Center from Chip to Grid | Data Center Frontier
-fhe2026	https://www.darkreading.com/endpoint-security/niobium-introduces-the-fog	200	Niobium Introduces The Fog
+fhe2026	https://www.darkreading.com/endpoint-security/niobium-introduces-the-fog	403	
 fhe2026	https://siliconangle.com/?p=737132	200	Niobium brings fully encrypted AI workloads to the cloud with The Fog - SiliconANGLE
 capex2026	https://www.yieldtheory.app/research/hyperscaler-ai-capex-tracker-2026	200	Hyperscaler Capex 2026: $720B to $740B Guidance by Company | Yield Theory
 gartner2026	https://www.gartner.com/en/newsroom/press-releases/2026-07-27-gartner-forecasts-worldwide-it-spending-to-grow-14-point-2-percent-in-2026-totaling-6-point-37-trillion	403	
@@ -77,9 +89,9 @@ data-act	https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32023R28
 power2026	https://www.softwareseni.com/the-broken-power-grid-infrastructure-bottlenecks-driving-the-nuclear-push-for-ai-data-centres/	200	The Broken Power Grid — Infrastructure Bottlenecks Driving the Nuclear Push for AI Data Centres - SoftwareSeni
 ipcc2014	https://www.ipcc.ch/site/assets/uploads/2018/02/ipcc_wg3_ar5_annex-iii.pdf	200	(pdf)
 ipcc2014	https://www.nrel.gov/docs/fy21osti/80580.pdf	ERR	URLError
-iftf2036	https://www.iftf.org/projects/iftf-ten-year-forecast-2036-tyf/	ERR	TimeoutError
-iftf2025	https://www.iftf.org/events/iftf-ten-year-forecast-2025-2035-sanctuaries-of-social-imagination/	ERR	TimeoutError
-iftf2025	https://www.iftf.org/projects/iftf-ten-year-forecast-urgent-futures-perspectives/	ERR	TimeoutError
+iftf2036	https://www.iftf.org/projects/iftf-ten-year-forecast-2036-tyf/	200	IFTF-IFTF Ten-Year Forecast 2036—What We Choose Next
+iftf2025	https://www.iftf.org/events/iftf-ten-year-forecast-2025-2035-sanctuaries-of-social-imagination/	200	IFTF-IFTF Ten-Year Forecast 2025–2035: Strategy
+iftf2025	https://www.iftf.org/projects/iftf-ten-year-forecast-urgent-futures-perspectives/	200	IFTF-IFTF Ten-Year Forecast Urgent Futures Perspectives
 ftsg2026	https://sxsw.md/news/2026-03-16-amy-webb-end-of-trend-reports	200	Amy Webb and the End of the Trend Report — SXSW.md
 ftsg2026	https://fortune.com/brandstudio/future-today-strategy-group/the-5-convergences-that-will-redefine-business	200	The 5 convergences that will redefine business | Fortune
 abi-physical	https://www.abiresearch.com/blog/physical-ai-at-scale-why-robotics-needs-a-new-data-infrastructure	200	Physical AI at Scale: Why Robotics Needs a New Data Infrastructure
