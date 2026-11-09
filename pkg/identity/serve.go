@@ -1,7 +1,6 @@
 package identity
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -23,14 +22,21 @@ import (
 
 // Object is a named piece of data a substrate holds, with the
 // jurisdictions it may be sent to (normally those of the problem it
-// belongs to; empty = any).
+// belongs to; empty = any). Small objects are held whole in Data; a large
+// one is read in place through Content (see LocalStore), and Data is nil.
 type Object struct {
 	Data          []byte
 	Jurisdictions []string
+	Content       Content
 }
 
 // Digest is the content address of the data.
-func (o *Object) Digest() string { return Digest(o.Data) }
+func (o *Object) Digest() string {
+	if o.Content != nil {
+		return o.Content.Digest()
+	}
+	return Digest(o.Data)
+}
 
 // Digest returns sha256:<hex> of b.
 func Digest(b []byte) string {
@@ -197,6 +203,9 @@ type Server struct {
 	Links func(ctx context.Context) ([]plan.Link, error)
 	// Logf, when set, records every decision.
 	Logf func(format string, args ...any)
+	// Stream bounds the chunked streams through the mailbox (stream.go).
+	Stream StreamLimits
+	streams streamTable
 }
 
 func (s *Server) logf(format string, args ...any) {
@@ -259,8 +268,9 @@ func (s *Server) Handler() http.Handler {
 		d := o.Digest()
 		w.Header().Set("ETag", `"`+d+`"`)
 		w.Header().Set("Content-Type", "application/octet-stream")
-		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(o.Data))
+		http.ServeContent(w, r, "", time.Time{}, o.Reader())
 	})
+	mux.HandleFunc("GET "+manifestPath+"{name}", s.serveManifest)
 	return mux
 }
 

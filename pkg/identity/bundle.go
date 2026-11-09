@@ -35,6 +35,8 @@ type Bundle struct {
 	Digest  string
 	Parts   int
 	Expires time.Time
+	// stream: sent as a stream (stream.go), the parts are its chunks.
+	stream bool
 }
 
 // SendBundle seals the named object to the identity to and leaves it in
@@ -47,19 +49,25 @@ func (s *Server) SendBundle(ctx context.Context, mb Mailbox, to ID, name string,
 	if err != nil {
 		return nil, err
 	}
-	parts := max(1, (len(o.Data)+MaxRelayBytes-1)/MaxRelayBytes)
-	if parts > MaxBundleParts {
-		return nil, fmt.Errorf("%w: %d bytes, a bundle carries at most %d", ErrTooLarge, len(o.Data), MaxBundleParts*MaxRelayBytes)
+	if o.Size() > MaxBundleParts*MaxRelayBytes {
+		// Too large to leave in the mailbox at once: it goes as a stream,
+		// a window of chunks at a time.
+		return s.sendStream(ctx, mb, o, rec, name, ttl, nil)
 	}
+	data, err := o.Bytes()
+	if err != nil {
+		return nil, err
+	}
+	parts := max(1, (len(data)+MaxRelayBytes-1)/MaxRelayBytes)
 	n, err := NewNonce()
 	if err != nil {
 		return nil, err
 	}
 	b := &Bundle{To: to, Nonce: n, Name: name, Digest: o.Digest(), Parts: parts, Expires: time.Unix(time.Now().Add(ttl).Unix(), 0).UTC()}
 	for i := range parts {
-		chunk := o.Data[i*MaxRelayBytes : min(len(o.Data), (i+1)*MaxRelayBytes)]
+		chunk := data[i*MaxRelayBytes : min(len(data), (i+1)*MaxRelayBytes)]
 		m, err := newMessage(s.Key, KindBundle, rec, n, b.Expires,
-			&body{Name: name, Digest: b.Digest, Part: i, Parts: parts, Size: int64(len(o.Data)), Data: chunk})
+			&body{Name: name, Digest: b.Digest, Part: i, Parts: parts, Size: int64(len(data)), Data: chunk})
 		if err != nil {
 			return nil, err
 		}
@@ -74,6 +82,12 @@ func (s *Server) SendBundle(ctx context.Context, mb Mailbox, to ID, name string,
 // Delivered says whether the recipient acknowledged the bundle, and takes
 // the acknowledgement out of the mailbox when it did.
 func (s *Server) Delivered(ctx context.Context, mb Mailbox, b *Bundle) (bool, error) {
+	if b.stream {
+		if _, err := s.PumpStreams(ctx, mb); err != nil {
+			return false, err
+		}
+		return s.streamState(b.Nonce)
+	}
 	acks, err := mb.List(ctx, Of(s.Key), KindAck, &b.Nonce)
 	if err != nil {
 		return false, err
