@@ -15,7 +15,7 @@
 # forges a neighbour's address, CNI CHECK, GC and repeated DEL. It touches
 # only its own namespaces (pnet-*), table (inet physis), device (physis-wg)
 # and directories, and removes them at the end. The transcript is written to
-# results/netd-lnx.txt.
+# results/netd-lnx.txt (TUNNEL=userspace forces the in-process WireGuard).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 SSHCFG=${SSHCFG:-$HOME/.ssh/config.physis}
@@ -143,7 +143,7 @@ EOF
 }
 netd() { # HOST NODE IP [ARGS]: the daemon, in the background
   on "$1" "sudo setsid -f $D/physis-netd run -node $2 -node-ip $3 -cluster-cidr $CLUSTER -state-file $D/state.yaml \
-    -announce-out $D/announce -state $ST -data $DATA -cni-conf-dir '' -run $RUN -resync 2s ${4:-} > $D/netd.log 2>&1"
+    -announce-out $D/announce -state $ST -data $DATA -cni-conf-dir '' -run $RUN -resync 2s -tunnel ${TUNNEL:-auto} ${4:-} > $D/netd.log 2>&1"
 }
 
 echo "== announcements"
@@ -166,8 +166,15 @@ expect "ClusterIP 10.201.0.20 (EndpointSlice) from $B" web-0 "$B" ceu "http://10
 expect "identity service 10.201.0.21 from $B" web-0 "$B" ceu "http://10.201.0.21/who"
 expect "identity service from client-uk (no policy yet)" web-0 "$B" cuk "http://10.201.0.21/who"
 got=$(on "$B" "curl -s -m 3 http://$A_IP:30081/who"); [ "$got" = anon ] && pass "NodePort $A_IP:30081 from host $B: got '$got'" || fail "NodePort: got '$got'"
-on "$A" "sudo wg show physis-wg" | sed 's/^/    /' | tee -a "$OUT" >/dev/null
-on "$A" "sudo wg show physis-wg latest-handshakes" | awk '{ if ($2 > 0) ok=1 } END { exit !ok }' && pass "WireGuard handshake between the machines" || fail "no WireGuard handshake"
+if [ "${TUNNEL:-auto}" = userspace ]; then
+  # wireguard-go runs inside physis-netd with no control socket, so wg(8)
+  # cannot see it; the device is a TUN.
+  on "$A" "ip -d link show physis-wg" | sed 's/^/    /' >> "$OUT"
+  on "$A" "ip -d link show physis-wg" | grep -q tun && pass "the tunnel is a TUN device served by wireguard-go in physis-netd" || fail "no TUN tunnel"
+else
+  on "$A" "sudo wg show physis-wg" | sed 's/^/    /' | tee -a "$OUT" >/dev/null
+  on "$A" "sudo wg show physis-wg latest-handshakes" | awk '{ if ($2 > 0) ok=1 } END { exit !ok }' && pass "WireGuard handshake between the machines" || fail "no WireGuard handshake"
+fi
 
 log ""; log "## 2. web's identity under policy {\"jurisdictions\":[\"EU\"]}"
 state '{"jurisdictions":["EU"]}' web-0 node-a "$WEB"; sleep 5
