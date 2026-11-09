@@ -40,6 +40,7 @@ import (
 	"github.com/kuberoot-dev/physis/pkg/instances"
 	"github.com/kuberoot-dev/physis/pkg/kube"
 	"github.com/kuberoot-dev/physis/pkg/learn"
+	"github.com/kuberoot-dev/physis/pkg/locate"
 	"github.com/kuberoot-dev/physis/pkg/plan"
 	"github.com/kuberoot-dev/physis/pkg/receipt"
 	"github.com/kuberoot-dev/physis/pkg/run"
@@ -86,6 +87,8 @@ type agent struct {
 	priv ed25519.PrivateKey
 	// fetchBackoff is the pause between attempts of a move (0: default).
 	fetchBackoff time.Duration
+	// loc judges location attestations (-require-attested, -anchor).
+	loc *locate.Source
 }
 
 // pending is a finished run whose report has not reached the API server.
@@ -157,12 +160,13 @@ func main() {
 		// even when it serves nothing itself.
 		a.boxKey, a.boxKeySig = identity.PublishBoxKey(priv)
 		a.endpoints = a.serveIdentity(priv)
+		a.startAnchor(priv)
 	}
-	if *deviceCmd != "" && (*listen != "" || *fetchAddr != "" || *relayOn || *sendAddr != "") {
+	if *deviceCmd != "" && (*listen != "" || *fetchAddr != "" || *relayOn || *sendAddr != "" || *anchorOn) {
 		// The identity's key stays inside the device core; serving the
 		// identity over TLS or opening sealed messages in the agent would
 		// need it outside.
-		log.Fatal("-listen, -relay, -fetch and -send need the key in the agent; they do not combine with -device")
+		log.Fatal("-listen, -relay, -fetch, -send and -anchor need the key in the agent; they do not combine with -device")
 	}
 	a.loadOutbox()
 	go a.refreshGrid()

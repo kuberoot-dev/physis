@@ -138,6 +138,11 @@ type ProblemSpec struct {
 	// Duplicate and status.duplicateOf naming it. Dry runs, and problems
 	// rejected as Duplicate or RateLimited, do not hold a RequestID.
 	RequestID string `json:"requestID,omitempty"`
+	// AttestedLocation asks for substrates whose declared zone, and so the
+	// jurisdiction of its territory, is attested by delay measurements
+	// from trusted anchors (an Attestation, package locate), not only
+	// declared. Others are dropped with reason code LocationNotAttested.
+	AttestedLocation bool `json:"attestedLocation,omitempty"`
 }
 
 // DataRef names a dataset by what it is rather than where it is.

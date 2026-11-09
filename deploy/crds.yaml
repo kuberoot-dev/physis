@@ -120,6 +120,9 @@ spec:
                 maxLength: 253
                 x-kubernetes-validations:
                 - {rule: self == oldSelf, message: requestID is immutable}
+              # Only substrates whose zone is attested by delay
+              # measurements (docs/network.md, "Location attestation").
+              attestedLocation: {type: boolean}
           status: {type: object, x-kubernetes-preserve-unknown-fields: true}
 ---
 apiVersion: apiextensions.k8s.io/v1
@@ -274,4 +277,52 @@ spec:
               payload: {type: string, format: byte, maxLength: 480000}
               signature: {type: string, format: byte, maxLength: 100}
               expires: {type: string, format: date-time}
+          status: {type: object, x-kubernetes-preserve-unknown-fields: true}
+---
+# Where a substrate is, as delay measurements by trusted anchors show it
+# (docs/network.md, "Location attestation"): one per substrate, named after
+# it. Each anchor keeps its latest signed measurement in spec; status is the
+# verdict for people, and whoever relies on it recomputes it from spec.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: attestations.physis.kuberoot.dev
+spec:
+  group: physis.kuberoot.dev
+  scope: Cluster
+  names: {kind: Attestation, plural: attestations, singular: attestation, shortNames: [att]}
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    additionalPrinterColumns:
+    - {name: Status, type: string, jsonPath: .status.status}
+    - {name: Zone, type: string, jsonPath: .status.zone}
+    - {name: Confidence, type: number, jsonPath: .status.confidence}
+    - {name: Expires, type: date, jsonPath: .status.expires}
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            required: [substrate, identity]
+            properties:
+              substrate: {type: string}
+              identity: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
+              measurements:
+                type: array
+                maxItems: 64
+                items:
+                  type: object
+                  required: [anchor, target, nonce, answer, rttNanoseconds, probes, at, signature]
+                  properties:
+                    anchor: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
+                    target: {type: string, pattern: '^physis:[a-z2-7]{55}$'}
+                    nonce: {type: string, pattern: '^[0-9a-f]{64}$'}
+                    answer: {type: string, format: byte, maxLength: 100}
+                    rttNanoseconds: {type: integer, minimum: 1}
+                    probes: {type: integer, minimum: 1}
+                    at: {type: string, format: date-time}
+                    signature: {type: string, format: byte, maxLength: 100}
           status: {type: object, x-kubernetes-preserve-unknown-fields: true}

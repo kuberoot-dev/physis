@@ -62,6 +62,9 @@ type Request struct {
 	// carries a move step from the holder.
 	Data *Data         `json:"data,omitempty"`
 	Pin  *PinAlgorithm `json:"pin,omitempty"` // fix algorithm/physics (baselines, tests)
+	// RequireAttested admits only substrates whose declared zone and
+	// jurisdiction are attested by delay measurements (package locate).
+	RequireAttested bool `json:"requireAttested,omitempty"`
 }
 
 // Data is a content-addressed dataset and the substrate that holds it.
@@ -151,6 +154,11 @@ type Substrate struct {
 	// Identity is the substrate's identity address (package identity), the
 	// destination of a move; empty when it has none.
 	Identity string `json:"identity,omitempty"`
+	// Attested says the substrate's declared zone and jurisdiction are
+	// attested now (package locate); NotAttested says why not, for the
+	// reason given when a request requires it.
+	Attested    bool   `json:"attested,omitempty"`
+	NotAttested string `json:"-"`
 }
 
 // Link is a network path between two zones (or within one, From == To).
@@ -368,6 +376,14 @@ func Plan(env *Env, r *Request) (*Decision, error) {
 		}
 		if len(r.Jurisdictions) > 0 && !contains(r.Jurisdictions, s.Jurisdiction) {
 			reject(reason.JurisdictionNotAllowed, "%s: operator jurisdiction %q not allowed", s.Name, s.Jurisdiction)
+			continue
+		}
+		if r.RequireAttested && !s.Attested {
+			why := s.NotAttested
+			if why == "" {
+				why = "no attestation"
+			}
+			reject(reason.LocationNotAttested, "%s: location not attested: %s", s.Name, why)
 			continue
 		}
 		if !pinned(r, s.Model.Physics) {

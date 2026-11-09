@@ -12,8 +12,8 @@ kind: ClusterRole
 metadata: {name: physis-scheduler}
 rules:
 - {apiGroups: [physis.kuberoot.dev], resources: [problems, problems/status], verbs: [get, list, watch, update]}
-- {apiGroups: [physis.kuberoot.dev], resources: [substrates, mandates, receipts, links], verbs: [get, list, watch]}
-- {apiGroups: [""], resources: [configmaps], resourceNames: [principals], verbs: [get]}
+- {apiGroups: [physis.kuberoot.dev], resources: [substrates, mandates, receipts, links, attestations], verbs: [get, list, watch]}
+- {apiGroups: [""], resources: [configmaps], resourceNames: [principals, anchors], verbs: [get]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -23,6 +23,7 @@ rules:
 - {apiGroups: [physis.kuberoot.dev], resources: [substrates, substrates/status], verbs: [get, list, watch, create, update]}
 - {apiGroups: [physis.kuberoot.dev], resources: [receipts], verbs: [create, get]}
 - {apiGroups: [physis.kuberoot.dev], resources: [links], verbs: [get, list, watch]}
+- {apiGroups: [physis.kuberoot.dev], resources: [attestations], verbs: [get, list, watch, create, update]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -70,6 +71,7 @@ kind: Role
 metadata: {name: physis-agent-mailbox, namespace: {{ $ns }}}
 rules:
 - {apiGroups: [physis.kuberoot.dev], resources: [messages], verbs: [create, get, list, watch, delete]}
+- {apiGroups: [""], resources: [configmaps], resourceNames: [principals, anchors], verbs: [get]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

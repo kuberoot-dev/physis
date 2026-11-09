@@ -20,11 +20,11 @@ rules:
   resources: [problems, problems/status]
   verbs: [get, list, watch, update]
 - apiGroups: [physis.kuberoot.dev]
-  resources: [substrates, mandates, receipts, links]
+  resources: [substrates, mandates, receipts, links, attestations]
   verbs: [get, list, watch]
 - apiGroups: [""]
   resources: [configmaps]
-  resourceNames: [principals]
+  resourceNames: [principals, anchors]
   verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -44,6 +44,12 @@ rules:
 - apiGroups: [physis.kuberoot.dev]
   resources: [links]
   verbs: [get, list, watch]
+# Anchors record signed delay measurements in Attestations; a sending agent
+# with -require-attested checks them. A forged or altered measurement does
+# not verify, so the worst an agent can do is delete one: a refusal.
+- apiGroups: [physis.kuberoot.dev]
+  resources: [attestations]
+  verbs: [get, list, watch, create, update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -83,6 +89,11 @@ rules:
 - apiGroups: [physis.kuberoot.dev]
   resources: [messages]
   verbs: [create, get, list, watch, delete]
+# The trusted operators and the anchors they declared (location attestation).
+- apiGroups: [""]
+  resources: [configmaps]
+  resourceNames: [principals, anchors]
+  verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

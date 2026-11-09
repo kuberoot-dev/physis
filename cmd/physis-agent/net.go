@@ -229,6 +229,8 @@ func splitList(s string) []string {
 // serving store under the path policy of the declared links. Objects are
 // served by name and by content digest alike.
 func (a *agent) identityServer(priv ed25519.PrivateKey, zone string, store identity.Store) *identity.Server {
-	return &identity.Server{Key: priv, Zone: zone, Resolver: &identity.Resolver{Dir: a.directory()},
+	srv := &identity.Server{Key: priv, Zone: zone, Resolver: &identity.Resolver{Dir: a.directory()},
 		Store: store, Links: a.c.ListLinks, Logf: log.Printf}
+	a.locateOptions(srv)
+	return srv
 }
