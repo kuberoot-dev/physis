@@ -196,3 +196,25 @@ func (c *Client) choose(ctx context.Context, peer Record) Choice {
 	}
 	return ch
 }
+
+// httpTransports speak the HTTP object protocol of serve.go, manifests
+// included; the chunked move (FetchInto) uses only these.
+var httpTransports = []string{v1.TransportHTTPS, v1.TransportMPTCP, v1.TransportQUIC}
+
+// chooseHTTP is choose limited to the HTTP transports.
+func (c *Client) chooseHTTP(ctx context.Context, peer Record) ([]Candidate, string) {
+	ch := c.choose(ctx, peer)
+	var out []Candidate
+	dropped := false
+	for _, cand := range ch.Candidates {
+		if slices.Contains(httpTransports, cand.Transport) {
+			out = append(out, cand)
+		} else {
+			dropped = true
+		}
+	}
+	if dropped {
+		ch.Reason += "; chunked moves use the HTTP transports only"
+	}
+	return out, ch.Reason
+}

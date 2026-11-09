@@ -10,6 +10,7 @@ import (
 	"time"
 
 	v1 "github.com/kuberoot-dev/physis/api/v1alpha1"
+	"github.com/kuberoot-dev/physis/pkg/cas"
 )
 
 // forced makes a transport usable whatever the host says, to exercise its
@@ -276,4 +277,42 @@ func TestHomaUnavailableFallsBack(t *testing.T) {
 		len(f.Fallbacks) != 1 || f.Fallbacks[0] != v1.TransportHoma || !errors.Is(f.Failures[0], ErrHomaUnavailable) {
 		t.Fatalf("%v %+v", err, f)
 	}
+}
+
+// TestFetchIntoOverQUIC: the chunked move of a plan step uses the same
+// selection: between zones it goes over QUIC, falls back to TCP when QUIC
+// dies mid-move, and resumes from the chunks it has.
+func TestFetchIntoOverQUIC(t *testing.T) {
+	d := newDir()
+	data := randomBytes(t, 10*cas.DefaultChunkSize+123)
+	b := newHolder(t, d, "b", "DE", "EU", true, false, nil)
+	m, _ := b.store.CAS.Put(bytes.NewReader(data), nil)
+	ql, err := b.srv.StartQUIC("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ql.Close() })
+	b.rec.Endpoints = append(b.rec.Endpoints, v1.Endpoint{Transport: v1.TransportQUIC, Address: ql.Addr()})
+	d.set(b.rec)
+
+	a := newHolder(t, d, "a", "FR", "EU", false, false, nil)
+	mv, err := a.client(d, nil).FetchInto(context.Background(), b.rec.ID, m.Digest, a.store.CAS, nil)
+	if err != nil || mv.Via != v1.TransportQUIC || !strings.Contains(mv.Reason, "between zones FR and DE: quic, then https") {
+		t.Fatalf("%v %+v", err, mv)
+	}
+
+	a2 := newHolder(t, d, "a2", "FR", "EU", false, false, nil)
+	c := a2.client(d, nil)
+	c.DialTimeout = 300 * time.Millisecond
+	n := 0
+	c.OnChunk = func(int64, int64) {
+		if n++; n == 3 {
+			ql.Close()
+		}
+	}
+	mv, err = c.FetchInto(context.Background(), b.rec.ID, m.Digest, a2.store.CAS, nil)
+	if err != nil || mv.Via != v1.TransportHTTPS || mv.Fetched != mv.Chunks || mv.Retries == 0 {
+		t.Fatalf("%v %+v", err, mv)
+	}
+	t.Logf("after QUIC died: %d chunks, %d retries, first failure: %v", mv.Chunks, mv.Retries, mv.Failures[0])
 }

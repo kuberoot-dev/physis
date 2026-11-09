@@ -294,7 +294,7 @@ func (s *rpcSession) chunk(ctx context.Context, name string, offset int64, diges
 		}
 		return nil, 0, "", permanent{err}
 	case rpcChanged:
-		return nil, 0, "", permanent{fmt.Errorf("identity: %s changed during the transfer", name)}
+		return nil, 0, "", permanent{fmt.Errorf("%w: %s is %s, expected %s", ErrDigestMismatch, name, etag, digest)}
 	default:
 		return nil, 0, "", permanent{fmt.Errorf("identity: %s: %s", name, msg)}
 	}
@@ -454,7 +454,7 @@ func (r *rpcServer) call(req []byte) []byte {
 	if rd.bad || len(rd.b) != 0 {
 		return r.seal(p, s, seq, rpcFailed, 0, "", "malformed call", nil)
 	}
-	o, code, err := r.s.authorize(context.Background(), p.id, name)
+	o, _, code, err := r.s.authorize(context.Background(), p.id, name)
 	if err != nil {
 		r.s.logf("identity: %s asked for %s over rpc: %v", p.id.Short(), name, err)
 		c := byte(rpcRefused)
@@ -463,7 +463,7 @@ func (r *rpcServer) call(req []byte) []byte {
 		}
 		return r.seal(p, s, seq, c, 0, "", err.Error(), nil)
 	}
-	d, size := o.Digest(), int64(len(o.Data))
+	d, size := o.Digest(), o.Size()
 	if digest != "" && digest != d {
 		return r.seal(p, s, seq, rpcChanged, size, d, "changed", nil)
 	}
@@ -471,7 +471,11 @@ func (r *rpcServer) call(req []byte) []byte {
 		return r.seal(p, s, seq, rpcFailed, size, d, "range not satisfiable", nil)
 	}
 	end := min(offset+min(max(want, 1), maxRPCData), size)
-	return r.seal(p, s, seq, rpcOK, size, d, "", o.Data[offset:end])
+	data := make([]byte, end-offset)
+	if err := o.readAt(data, offset); err != nil {
+		return r.seal(p, s, seq, rpcFailed, size, d, err.Error(), nil)
+	}
+	return r.seal(p, s, seq, rpcOK, size, d, "", data)
 }
 
 func (r *rpcServer) seal(p *rpcPeer, s sid, seq uint64, code byte, size int64, etag, msg string, data []byte) []byte {

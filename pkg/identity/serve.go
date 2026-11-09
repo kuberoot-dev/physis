@@ -1,7 +1,6 @@
 package identity
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -24,14 +23,21 @@ import (
 
 // Object is a named piece of data a substrate holds, with the
 // jurisdictions it may be sent to (normally those of the problem it
-// belongs to; empty = any).
+// belongs to; empty = any). Small objects are held whole in Data; a large
+// one is read in place through Content (see LocalStore), and Data is nil.
 type Object struct {
 	Data          []byte
 	Jurisdictions []string
+	Content       Content
 }
 
 // Digest is the content address of the data.
-func (o *Object) Digest() string { return Digest(o.Data) }
+func (o *Object) Digest() string {
+	if o.Content != nil {
+		return o.Content.Digest()
+	}
+	return Digest(o.Data)
+}
 
 // Digest returns sha256:<hex> of b.
 func Digest(b []byte) string {
@@ -39,10 +45,27 @@ func Digest(b []byte) string {
 	return "sha256:" + hex.EncodeToString(s[:])
 }
 
+// IsDigest reports whether s is a content address as Digest writes it:
+// "sha256:" and 64 lowercase hex digits.
+func IsDigest(s string) bool {
+	h, ok := strings.CutPrefix(s, "sha256:")
+	if !ok || len(h) != 64 {
+		return false
+	}
+	for _, c := range h {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // ErrNoObject is returned for a name the store does not hold.
 var ErrNoObject = errors.New("identity: no such object")
 
-// Store holds the objects a substrate serves.
+// Store holds the objects a substrate serves. A name that is a digest
+// (IsDigest) asks for content: an object stored under that name, or else
+// any object with that content.
 type Store interface {
 	Get(name string) (*Object, error)
 }
@@ -69,6 +92,13 @@ func (s *MemStore) Get(name string) (*Object, error) {
 	if o, ok := s.m[name]; ok {
 		return o, nil
 	}
+	if IsDigest(name) {
+		for _, o := range s.m {
+			if o.Digest() == name {
+				return o, nil
+			}
+		}
+	}
 	return nil, ErrNoObject
 }
 
@@ -80,17 +110,86 @@ type DirStore struct {
 }
 
 func (s DirStore) Get(name string) (*Object, error) {
-	if !validName(name) {
+	if !ValidName(name) {
 		return nil, ErrNoObject
 	}
 	b, err := os.ReadFile(filepath.Join(s.Dir, name))
 	if err != nil {
-		return nil, ErrNoObject
+		if !IsDigest(name) {
+			return nil, ErrNoObject
+		}
+		if b, err = s.byContent(name); err != nil {
+			return nil, ErrNoObject
+		}
 	}
 	return &Object{Data: b, Jurisdictions: s.Jurisdictions}, nil
 }
 
-func validName(name string) bool {
+// digests caches the digest of a file by path, size and modification
+// time, so that asking for content does not hash the directory on every
+// ranged request.
+var digests sync.Map // path -> fileDigest
+
+type fileDigest struct {
+	size   int64
+	mod    time.Time
+	digest string
+}
+
+// byContent finds the file of the directory whose content is digest.
+func (s DirStore) byContent(digest string) ([]byte, error) {
+	entries, err := os.ReadDir(s.Dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		p := filepath.Join(s.Dir, e.Name())
+		if c, ok := digests.Load(p); ok {
+			if fd := c.(fileDigest); fd.size == info.Size() && fd.mod.Equal(info.ModTime()) && fd.digest != digest {
+				continue
+			}
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		d := Digest(b)
+		digests.Store(p, fileDigest{size: info.Size(), mod: info.ModTime(), digest: d})
+		if d == digest {
+			return b, nil
+		}
+	}
+	return nil, ErrNoObject
+}
+
+// Put stores data under its digest, so the substrate holds it by content
+// from now on. The file is written whole or not at all.
+func (s DirStore) Put(data []byte) (string, error) {
+	d := Digest(data)
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(s.Dir, ".incoming-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	return d, os.Rename(tmp.Name(), filepath.Join(s.Dir, d))
+}
+
+// ValidName says whether name can name an object: a file name, not a path.
+func ValidName(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, `/\`) && len(name) <= 253
 }
 
@@ -105,6 +204,9 @@ type Server struct {
 	Links func(ctx context.Context) ([]plan.Link, error)
 	// Logf, when set, records every decision.
 	Logf func(format string, args ...any)
+	// Stream bounds the chunked streams through the mailbox (stream.go).
+	Stream  StreamLimits
+	streams streamTable
 }
 
 func (s *Server) logf(format string, args ...any) {
@@ -116,28 +218,30 @@ func (s *Server) logf(format string, args ...any) {
 // Path of an object on the direct channel.
 const objectPath = "/physis/v1/objects/"
 
-// authorize finds an object and decides whether peer may have it.
-func (s *Server) authorize(ctx context.Context, peer ID, name string) (*Object, int, error) {
-	o, err := s.Store.Get(name)
-	if err != nil {
-		return nil, http.StatusNotFound, err
-	}
+// authorize finds an object and decides whether peer may have it. It
+// returns the peer's record whenever the peer resolves, refused or not, so
+// that a refusal can be sealed to it.
+func (s *Server) authorize(ctx context.Context, peer ID, name string) (*Object, Record, int, error) {
 	to, err := s.Resolver.Resolve(ctx, peer)
 	if err != nil {
 		// Only registered substrates receive data: an identity with no
 		// substrate has no jurisdiction to check.
-		return nil, http.StatusForbidden, fmt.Errorf("%w: %v", ErrRefused, err)
+		return nil, Record{}, http.StatusForbidden, fmt.Errorf("%w: %v", ErrRefused, err)
+	}
+	o, err := s.Store.Get(name)
+	if err != nil {
+		return nil, to, http.StatusNotFound, err
 	}
 	var links []plan.Link
 	if s.Links != nil {
 		if links, err = s.Links(ctx); err != nil {
-			return nil, http.StatusForbidden, fmt.Errorf("%w: links unknown: %v", ErrRefused, err)
+			return nil, to, http.StatusForbidden, fmt.Errorf("%w: links unknown: %v", ErrRefused, err)
 		}
 	}
 	if err := AllowSend(o.Jurisdictions, links, Record{ID: Of(s.Key), Zone: s.Zone}, to); err != nil {
-		return nil, http.StatusForbidden, err
+		return nil, to, http.StatusForbidden, err
 	}
-	return o, http.StatusOK, nil
+	return o, to, http.StatusOK, nil
 }
 
 // Handler serves GET /physis/v1/objects/{name} to authenticated peers. It
@@ -156,7 +260,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		name := r.PathValue("name")
-		o, code, err := s.authorize(r.Context(), peer, name)
+		o, _, code, err := s.authorize(r.Context(), peer, name)
 		if err != nil {
 			s.logf("identity: %s asked for %s: %v", peer.Short(), name, err)
 			http.Error(w, err.Error(), code)
@@ -165,8 +269,9 @@ func (s *Server) Handler() http.Handler {
 		d := o.Digest()
 		w.Header().Set("ETag", `"`+d+`"`)
 		w.Header().Set("Content-Type", "application/octet-stream")
-		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(o.Data))
+		http.ServeContent(w, r, "", time.Time{}, o.Reader())
 	})
+	mux.HandleFunc("GET "+manifestPath+"{name}", s.serveManifest)
 	return mux
 }
 

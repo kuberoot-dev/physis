@@ -124,7 +124,7 @@ func TestRPCSessionEndToEnd(t *testing.T) {
 			b.store.Put("dataset", &Object{Data: randomBytes(t, len(data))})
 		}
 	}
-	if _, err := c.Fetch(context.Background(), b.rec.ID, "dataset"); err == nil || !strings.Contains(err.Error(), "changed") {
+	if _, err := c.Fetch(context.Background(), b.rec.ID, "dataset"); !errors.Is(err, ErrDigestMismatch) {
 		t.Fatalf("change not detected: %v", err)
 	}
 }

@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"crypto/ecdh"
 	"errors"
 	"fmt"
 	"slices"
@@ -17,6 +18,10 @@ type Record struct {
 	Zone         string
 	Jurisdiction string
 	Endpoints    []v1.Endpoint
+	// BoxKey is the key relayed messages to the identity are sealed to;
+	// nil when the substrate publishes none or its signature does not
+	// verify.
+	BoxKey *ecdh.PublicKey
 }
 
 // Endpoint returns the first endpoint of a transport.
@@ -36,7 +41,13 @@ func RecordOf(name string, spec v1.SubstrateSpec, status v1.SubstrateStatus) (Re
 	if err != nil {
 		return Record{}, false
 	}
-	return Record{ID: id, Substrate: name, Zone: spec.Zone, Jurisdiction: spec.Jurisdiction, Endpoints: status.Endpoints}, true
+	r := Record{ID: id, Substrate: name, Zone: spec.Zone, Jurisdiction: spec.Jurisdiction, Endpoints: status.Endpoints}
+	if status.BoxKey != "" {
+		// A box key that the identity did not sign is ignored, not an
+		// error: the identity still resolves, and nothing is sealed to it.
+		r.BoxKey, _ = VerifyBoxKey(id, status.BoxKey, status.BoxKeySignature)
+	}
+	return r, true
 }
 
 // Directory lists the current records, normally from the Substrate objects.
