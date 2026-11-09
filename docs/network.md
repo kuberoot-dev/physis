@@ -5,7 +5,7 @@ The design (`docs/design.ru.md`, section 4.4) and the article (section
 prototype implemented the priced `Link` and the jurisdiction of paths;
 addressing by identity and mutual authentication were design only. This
 document describes the part of them that is now implemented, in
-`pkg/identity`, how it is wired into the agent, what it proves and what it
+`pkg/identity` and `pkg/relay`, how it is wired into the agent, what it proves and what it
 does not, and what remains design.
 
 ## What is implemented
@@ -44,9 +44,19 @@ status:
 ```
 
 Two transports are defined: `https`, the agent's own listener, and
-`api-relay`, meaning reachable only through small messages exchanged via the
-API server. `status` is `x-kubernetes-preserve-unknown-fields`, so the CRDs
-did not change.
+`api-relay`, meaning reachable through sealed messages kept by the API
+server (see "The relay"). Next to the key, every agent that holds its key
+publishes a box key for sealing:
+
+```yaml
+status:
+  publicKey: 65592fbb...
+  boxKey: 3f1c...            # X25519, hex
+  boxKeySignature: 9a07...   # the identity key's signature over it
+```
+
+`status` is `x-kubernetes-preserve-unknown-fields`, so the Substrate CRD did
+not change.
 
 `identity.Resolver` maps an identity to the record of the substrate that
 holds it: substrate name, zone, jurisdiction, endpoints. It reads the
@@ -116,22 +126,83 @@ retry reason, "endpoint is held by another identity".
 `Fetched` reports how the transfer went: transport used, resolutions,
 retries and their causes.
 
-### The relay fallback
+### The relay
 
-An identity whose only endpoint is `api-relay` (an agent behind NAT that
-reaches the API server but accepts no connections) is fetched through a
-mailbox of small signed messages: A posts a request signed by A with a fresh
-nonce; B takes requests addressed to it, checks A's signature, applies the
-same policy as the direct channel, and posts an answer signed by B that
-echoes the nonce and carries the data and its digest. A accepts only an
-answer from the identity it asked, for its nonce, with a valid signature
-and matching digest. Answers are limited to 256 KiB (`MaxRelayBytes`), well
-under what the API server stores in one object.
+An identity that accepts no connections (an agent behind NAT that reaches
+the API server, or one that is away for a while) is reached through a
+mailbox kept by the API server: one namespaced `Message` object per message
+(`deploy/crds.yaml`), labelled with its recipient and kind so that an agent
+lists only its own:
 
-The protocol is implemented and tested against `identity.Relay`, an
-interface, with an in-memory implementation (`MemRelay`). The
-implementation backed by API objects is **not** written and the agent does
-not publish `api-relay`; see "What remains design".
+```yaml
+apiVersion: physis.kuberoot.dev/v1alpha1
+kind: Message
+metadata:
+  name: m-5f0c...            # from the hash of the signature: posting twice is idempotent
+  namespace: physis-system
+  labels: {physis.kuberoot.dev/to: <address without scheme>, physis.kuberoot.dev/kind: bundle}
+spec:
+  to: physis:...
+  from: physis:...
+  kind: bundle               # request | response | bundle | ack
+  nonce: 9c1e...             # 32 bytes, hex
+  payload: <base64 of the sealed bytes>
+  signature: <base64>
+  expires: "2026-11-09T18:00:00Z"
+```
+
+The interface is `identity.Mailbox` (post, list unexpired messages of a
+kind to an identity, delete); `relay.Mailbox` implements it on these
+objects, `identity.MemMailbox` in memory for tests. The size limit holds in
+both: at most 256 KiB of data per message (`MaxRelayBytes`), checked on the
+sealed bytes, which keeps an object under 0.5 MB.
+
+**Sealing.** Ed25519 keys sign and do not agree on secrets, so every
+identity also has an X25519 box key, derived with HKDF from the identity
+key's seed (one secret to keep, and the box key follows the identity across
+restarts) and published in `status.boxKey` with the identity's signature
+over it in `status.boxKeySignature`. The resolver ignores a box key whose
+signature does not verify against the identity, so whoever can write the
+Substrate status can remove the box key but cannot put their own in its
+place. A message is sealed with ephemeral-static X25519, HKDF-SHA256 and
+AES-256-GCM; the derivation is bound to the ephemeral key, both identities
+and the recipient's box key, and the header (kind, both identities, nonce,
+expiry) is the authenticated data. The sender's identity key then signs the
+header and the sealed bytes. Because the sender's identity is inside the
+key derivation, stripping the signature and signing as someone else yields
+a message that does not open. Everything is in the Go standard library
+(`crypto/ecdh`, `crypto/hkdf`, `crypto/cipher`).
+
+**Request and response.** A posts a sealed request naming the object, with
+a fresh nonce. B lists requests to it, checks the signature, opens the
+request, applies the same policy as the direct channel, and posts a sealed
+answer that echoes the nonce and carries the data and its digest, or the
+refusal; then it deletes the request. A accepts only an answer from the
+identity it asked, for its nonce, that verifies and opens, with a matching
+digest, and deletes it. A request that does not verify or open, or comes
+from an identity that cannot be answered (no substrate holds it, or it
+publishes no box key), is deleted. The client goes to the relay when the
+identity publishes `api-relay` and either has no `https` endpoint or its
+`https` endpoint did not answer in all attempts.
+
+**Store and forward.** This is the idea of the Bundle Protocol in its
+smallest form. `Server.SendBundle` checks the sender's policy, seals the
+object to the recipient in numbered parts of at most 256 KiB (up to 64
+parts, 16 MiB), each carrying the digest and size of the whole, under one
+nonce and one expiry, and leaves them in the mailbox. The recipient does
+not have to be there. Whenever it comes back, `Server.ReceiveBundles` takes
+the bundles whose parts are all there, checks every signature and the
+digest of the whole, hands the object to the caller to keep (the agent
+writes it to `<state>/inbox/<name>`), posts a sealed acknowledgement naming
+the bundle and its digest, and only then deletes the parts: custody passes
+from the mailbox to the recipient at the acknowledgement. An incomplete
+bundle is left for a later call; a bundle that cannot be kept stays
+unacknowledged; parts that do not verify, bundles that do not make their
+digest and bundles from unknown identities are deleted. The sender learns
+of the delivery from the acknowledgement (`Server.Delivered`). A bundle
+nobody acknowledged before it expired was not delivered; expired messages
+are left out of every listing, deleted when seen, and swept by any agent
+(`relay.Mailbox.Sweep`).
 
 ### Policy on paths
 
@@ -162,10 +233,24 @@ endpoints, so existing stands and the conformance suite are unchanged.
 | `-advertise host:port` | the address published in `status.endpoints` (default: the listen address, or `$POD_IP` / host name when listening on all addresses) |
 | `-objects dir` | the files served as named objects (default `<state>/objects`) |
 | `-object-jurisdictions EU,CH` | where those files may be sent (empty: any registered substrate) |
-| `-fetch physis:<id>/<name>` `-fetch-out file` | fetch one object with the agent's key and exit |
+| `-fetch physis:<id>/<name>` `-fetch-out file` | fetch one object with the agent's key and exit; through the mailbox when the identity publishes `api-relay` and no direct endpoint answers |
+| `-relay` | publish an `api-relay` endpoint and poll the mailbox every second: answer requests for `-objects`, take bundles into `-inbox`, sweep expired messages |
+| `-inbox dir` | where received bundles are written (default `<state>/inbox`) |
+| `-send physis:<id>/<name>` `-send-ttl 1h` | send `-objects/<name>` as a bundle, wait for the acknowledgement until it expires, and exit |
+
+Every agent that holds its key publishes its box key, with or without these
+flags, so that answers and bundles can be sealed to it. The mailbox is in
+the agent's namespace (`-namespace`, from `POD_NAMESPACE`, default
+`physis-system`).
 
 The agent's ClusterRole gains `get, list, watch` on `links` (in
-`deploy/rbac.yaml` and the chart), for the path policy.
+`deploy/rbac.yaml` and the chart), for the path policy. A Role
+`physis-agent-mailbox` in the agents' namespace grants `create, get, list,
+watch, delete` on `messages`. RBAC cannot tell whose a message is; the
+signatures do. An agent can read other agents' messages only as sealed
+bytes and cannot write one in another's name; deleting another agent's
+message is the most it can do, and that is a lost message, as on any
+network.
 
 A stand run (envtest control plane with no nodes, three agents, B in DE/EU
 serving a 3 MB file to EU only): A in FR/EU fetched it and the bytes
@@ -183,8 +268,14 @@ endpoint, and A fetched again by the same address.
   authentication proves who the receiver is, not where it is; the claim is
   as good as the operator who registered the substrate. Attestation of
   location is outside the prototype.
-- Relay messages are signed, not encrypted: whoever can read the mailbox
-  sees the data.
+- Relay messages are sealed to the recipient and signed by the sender. The
+  API server and whoever can read the mailbox see who sends to whom, when,
+  how much and of which kind, but not the object, its name or a refusal.
+  They can drop, delay or replay messages: a replayed request is answered
+  again to its own sender only, a replayed bundle is delivered again under
+  the same name and digest, and nothing extends a message's signed expiry.
+- There is no forward secrecy: whoever later obtains an identity key opens
+  every message ever sealed to it that they kept.
 - Objects are held in memory whole; the store is a directory of files. This
   is a prototype of the protocol, not a data plane.
 - There is no revocation besides key rotation, which retires the old key.
@@ -203,14 +294,30 @@ endpoint, and A fetched again by the same address.
 | `TestFetchRefusesWrongPeer` | an endpoint held by another key never yields data |
 | `TestServerAuthenticatesCaller` | unregistered caller, receiver outside the data's jurisdictions, path through UK, unreadable links, missing object |
 | `TestFetchSmallAndEmptyObjects`, `TestFetchDetectsChangedObject` | edge cases of ranged transfer |
-| `TestRelayFallback`, `TestRelayRejectsForgery` | relay transfer, size limit, policy through the relay, forged answers and requests ignored |
+| `TestRelayFallback`, `TestRelayRejectsForgery` | relay transfer, size limit, policy through the relay; answers forged in B's name and requests forged in A's name are ignored and deleted |
+| `TestRelayWhenDirectFails` | a published direct endpoint that does not answer; the client falls back to the relay |
+| `TestBoxKeyIsStableAndSigned`, `TestSealOpen` | box key derivation; a box key signed by another identity or swapped in the status is ignored; a third party cannot open; tampering with the sealed bytes, kind, nonce, expiry or sender fails; a signature stripped and replaced by another sender's leaves a message that does not open; nothing is sealed to an identity without a verified box key |
+| `TestBundleStoreAndForward`, `TestBundleExpires`, `TestBundleWaitsForAllParts`, `TestBundleRefusedAndForged` | a three-part bundle waits while B is away and is delivered when it comes back, with the acknowledgement and an empty mailbox; expiry and sweep; an incomplete bundle and one that cannot be kept are left; policy on bundles; forged parts and a wrong digest are dropped |
+
+`go test ./pkg/relay` (on the client-go fake dynamic client):
+
+| Test | What it checks |
+|---|---|
+| `TestMailboxOnObjects` | signatures survive the object; listing by recipient, kind and nonce; idempotent post; a relabelled object is not listed for the new label; delete; size limit |
+| `TestStoreAndForwardThroughAPI` | a four-part bundle with B offline for two hours, then delivered and acknowledged, no objects left; a second bundle expires and is swept |
+| `TestFetchThroughAPIRelay` | `Client.Fetch` through Message objects to an identity with only `api-relay`; a refusal comes back as such |
+
+`deploy/kubepkg/physis` checks that the chart and the distribution addon
+carry the same CRDs as `deploy/crds.yaml`.
 
 ## What remains design
 
-- **API-backed relay.** One small object per message, deleted on take, with
-  RBAC limited to the agent's namespace; then the agent can publish
-  `api-relay`. The protocol and its limit are ready for it. Relay payloads
-  should be encrypted to the receiver's key.
+- **The relay at scale.** Agents poll the mailbox every second with a label
+  selector; a watch, and a mailbox per namespace or site, would be the
+  next steps. Bundles are bounded at 16 MiB because the API server's store
+  is not a data plane, and their parts are not resumable one by one across
+  a resend. Custody is end to end (the mailbox, then the recipient); there
+  are no intermediate custodians between sites.
 - **Transfers as plan steps.** The planner prices moving data and waits for
   it, but does not yet order a fetch; nothing ties a problem's dataset to
   the object store, and objects are named, not yet addressed by digest end to
@@ -223,8 +330,10 @@ endpoint, and A fetched again by the same address.
   centre, multipath, and the choice among them by the application's delivery
   semantics are design.
 - **Delay-tolerant delivery.** Ranged resume survives a break of seconds to
-  minutes. Store-and-forward custody over links that are absent for hours
-  (Bundle Protocol v7) is design.
+  minutes; bundles in the mailbox survive a recipient that is away for
+  hours, up to their expiry. Bundle Protocol v7 itself (its wire format,
+  routing through several custodians, links scheduled in advance) is
+  design.
 - **Replacing kube-proxy and the CNI.** The identity endpoint runs over
   whatever IP network the site has. Pod networking, Services and
   NetworkPolicy are untouched; enforcement of identity policy in the
@@ -241,7 +350,7 @@ endpoint, and A fetched again by the same address.
 | 3. Data movement as a planned operation | Priced and timed by the planner; the transfer itself now exists between agents; triggering it from a plan and content addressing end to end: design |
 | 4. Transport by context | Design |
 | 5. Policy by purpose and jurisdiction | Implemented in the planner and now also at the sending agent, by authenticated identity |
-| 6. Mutual authentication by default | Implemented on the identity channel (TLS 1.3 with identity keys, signed relay messages); the rest of the cluster network is unchanged |
+| 6. Mutual authentication by default | Implemented on the identity channel (TLS 1.3 with identity keys; relay messages sealed to the recipient and signed by the sender); the rest of the cluster network is unchanged |
 | 7. No global flat address space | Partly: the identity channel needs only that the endpoint be reachable, or the API server for the relay; the cluster's own pod network stays as it is |
 
 The migration path the article describes, "first links and the price of
