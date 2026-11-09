@@ -84,7 +84,7 @@ spec:
     expression: "request.operation == 'CREATE' ? object.spec.to.substring(7) : (request.operation == 'DELETE' ? oldObject.spec.to.substring(7) : '')"
   validations:
   - expression: "request.operation != 'CREATE' || (has(params.data) && variables.from in params.data && params.data[variables.from] == variables.user)"
-    messageExpression: "'a message may be sent only from the requester''s own identity: ' + variables.user + ' is not ' + object.spec.from"
+    messageExpression: "'a message may be sent only from its own identity: ' + variables.user + ' is not ' + object.spec.from"
     reason: Forbidden
   - expression: "request.operation != 'CREATE' || (has(object.metadata.labels) && 'physis.kuberoot.dev/to' in object.metadata.labels && object.metadata.labels['physis.kuberoot.dev/to'] == variables.to)"
     message: "the label physis.kuberoot.dev/to must name spec.to"

@@ -96,6 +96,7 @@ func main() {
 		}
 	}()
 	ctx := context.Background()
+	go s.runMailbox(ctx)
 	// The level's Lease is renewed on its own clock: a reconcile pass on a
 	// busy or CPU-limited scheduler can outlast the staleness window, and the
 	// other levels would take it for gone.
