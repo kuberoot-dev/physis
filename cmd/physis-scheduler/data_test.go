@@ -100,4 +100,11 @@ func TestLearnMove(t *testing.T) {
 	if c := s.store.Correct(plan.LinkKey("de-fr"), "seconds"); c != 2 {
 		t.Fatalf("correction %v after a relayed move, want 2", c)
 	}
+	// Nor does a move that came from a fallback holder over another link.
+	fallback := &v1.ProblemStatus{Plan: &plan.Candidate{Move: &plan.Move{Link: "de-fr", Bytes: 1000, ModelSeconds: 10}},
+		Result: &v1.Result{MoveBytes: 1000, MoveSeconds: 1000, MoveVia: "quic", MoveLink: "pl-fr"}}
+	s.learnMove(fallback)
+	if c := s.store.Correct(plan.LinkKey("de-fr"), "seconds"); c != 2 {
+		t.Fatalf("correction %v after a move over another link, want 2", c)
+	}
 }

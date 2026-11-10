@@ -331,6 +331,9 @@ type Result struct {
 	// move.via): a move through the mailbox (api-relay) crosses the API
 	// server, not the link, and teaches the link nothing.
 	MoveVia string `json:"moveVia,omitempty"`
+	// MoveLink is the link the data came over: the planned one, or a
+	// fallback holder's.
+	MoveLink string `json:"moveLink,omitempty"`
 	// ReturnedTo is the identity the result was moved back to
 	// (spec.returnTo), and ReturnDelivered whether it acknowledged it
 	// before the agent reported.

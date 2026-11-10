@@ -445,7 +445,7 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 	pend := pending{Namespace: p.Meta.Namespace, Problem: p.Meta.Name, Receipt: r,
 		Result: v1.Result{Quality: res.Quality, Value: res.Value, ResultDigest: res.ResultDigest, Receipt: receiptName(p.Meta.Name, r.Seq), DeviceJoules: res.Device.Joules, GCO2: r.GCO2, Effort: effortIfChanged(effort, pl.Effort)}}
 	if moved != nil {
-		pend.Result.MoveBytes, pend.Result.MoveSeconds, pend.Result.MoveVia = moved.Bytes, moved.Seconds, moved.Via
+		pend.Result.MoveBytes, pend.Result.MoveSeconds, pend.Result.MoveVia, pend.Result.MoveLink = moved.Bytes, moved.Seconds, moved.Via, moved.Link
 	}
 	if back != nil {
 		pend.Result.ReturnedTo, pend.Result.ReturnDelivered = back.To, !back.Pending

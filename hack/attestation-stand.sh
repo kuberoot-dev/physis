@@ -18,6 +18,14 @@
 #
 #   D=out/kuberoot-2n ANCHORS=anchors.tsv TARGETS=targets.tsv hack/attestation-stand.sh
 #
+# Options: HOSTNET=1 runs the agents' pods on the host network, so that
+# machines outside the cluster can reach them at the node's address; a node
+# written ssh:<host> runs that agent as a process on <host> (over
+# ssh -F $SSH_CONFIG), with the linux binary $AGENT_BIN and the cluster's
+# API server at $API_SERVER, in $SSH_DIR; ZONES=<file.geojson> adds zone outlines (to the
+# agents and to the check). OUT names the evidence (default
+# results/attestation-stand).
+#
 # anchors.tsv:  site-a  node-1  48.857  2.352  5
 # targets.tsv:  honest  node-2  FR  EU
 #               liar    node-2  GB  UK
@@ -31,10 +39,38 @@ TARGETS=${TARGETS:?a TSV of targets: name node zone jurisdiction}
 WAIT=${WAIT:-90}
 PRINCIPAL=${PRINCIPAL:-stand-operator}
 IMAGE=$($K -n $NS get deploy physis-scheduler -o jsonpath='{.spec.template.spec.containers[0].image}')
+OUT=${OUT:-results/attestation-stand}
+SSH_CONFIG=${SSH_CONFIG:-$HOME/.ssh/config.physis}
+SSH_DIR=${SSH_DIR:-/home/ubuntu/physis-loc}
 mkdir -p results $D/locate
+zargs=(); zmount=""; zvol=""; zcheck=()
+if [ -n "${ZONES:-}" ]; then
+  $K -n $NS create configmap physis-zones --from-file=zones.geojson="$ZONES" --dry-run=client -o yaml | $K apply -f - >/dev/null
+  zargs=(-zones /zones/zones.geojson); zcheck=(-zones "$ZONES")
+  zmount=", {name: zones, mountPath: /zones}"; zvol="  - {name: zones, configMap: {name: physis-zones}}"
+fi
+hostnet=""; [ "${HOSTNET:-}" = 1 ] && hostnet="hostNetwork: true
+  dnsPolicy: ClusterFirstWithHostNet"
+
+# An agent as a process on a machine outside the cluster (node ssh:<host>).
+agent_ssh() { # name host zone jurisdiction extra-args...
+  local n=$1 h=${2#ssh:} z=$3 j=$4; shift 4
+  # ssh -n: the caller reads its list from stdin.
+  local w=$SSH_DIR/loc-$n
+  sed "s#server: .*#server: ${API_SERVER:?API_SERVER for agents outside the cluster}#" $D/cluster.kubeconfig > $D/locate/kubeconfig-outside
+  ssh -n -F "$SSH_CONFIG" "$h" "mkdir -p $w/data && pkill -f '[p]hysis-agent -name loc-$n ' ; true"
+  scp -q -F "$SSH_CONFIG" "${AGENT_BIN:?AGENT_BIN, the linux physis-agent}" "$h:$SSH_DIR/physis-agent"
+  scp -q -F "$SSH_CONFIG" $D/locate/kubeconfig-outside "$h:$w/kubeconfig"
+  local zf=""; if [ -n "${ZONES:-}" ]; then scp -q -F "$SSH_CONFIG" "$ZONES" "$h:$w/zones.geojson"; zf="-zones $w/zones.geojson"; fi
+  local ip; ip=$(ssh -n -F "$SSH_CONFIG" "$h" "ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p'")
+  ssh -n -F "$SSH_CONFIG" "$h" "chmod +x $SSH_DIR/physis-agent; nohup $SSH_DIR/physis-agent -name loc-$n -physics cpu -zone $z -operator stand-$n -jurisdiction $j -slots 1 -data $w/data -state $w -namespace $NS -key-secret agent-key-loc-$n -kubeconfig $w/kubeconfig -advertise $ip:7443 $zf $* > $w/agent.log 2>&1 < /dev/null &"
+  echo "loc-$n runs on $h ($ip); log $w/agent.log"
+}
 
 agent_pod() { # name node zone jurisdiction extra-args...
   local n=$1 node=$2 z=$3 j=$4; shift 4
+  case "$node" in ssh:*) agent_ssh "$n" "$node" "$z" "$j" "$@"; return ;; esac
+  set -- "$@" ${zargs[@]+"${zargs[@]}"}
   local args=""; for a in "$@"; do args="$args, \"$a\""; done
   cat <<YAML | $K apply -f - >/dev/null
 apiVersion: v1
@@ -44,6 +80,7 @@ spec:
   serviceAccountName: physis-agent
   nodeName: $node
   restartPolicy: Never
+  $hostnet
   initContainers:
   - name: data
     image: busybox:1.37
@@ -56,12 +93,13 @@ spec:
     env:
     - {name: POD_NAMESPACE, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
     - {name: POD_IP, valueFrom: {fieldRef: {fieldPath: status.podIP}}}
-    volumeMounts: [{name: data, mountPath: /data}, {name: state, mountPath: /state}]
+    volumeMounts: [{name: data, mountPath: /data}, {name: state, mountPath: /state}$zmount]
   volumes:
   - {name: data, emptyDir: {}}
   - {name: state, emptyDir: {}}
   - {name: cal, configMap: {name: physis-calibration}}
   - {name: scripts, configMap: {name: physis-scripts}}
+$zvol
 YAML
 }
 
@@ -76,7 +114,7 @@ done
 for p in $($K -n $NS get pods -l app=physis-locate-stand -o name); do
   $K -n $NS wait --for=condition=Ready "$p" --timeout=300s >/dev/null
 done
-sleep 10
+sleep 20
 
 # The operator's key and the declarations.
 [ -f $D/locate/operator.key ] || go run ./cmd/physis-locate keygen -out $D/locate/operator.key > $D/locate/operator.pub
@@ -98,10 +136,13 @@ $K -n $NS create configmap anchors "${args[@]}" --dry-run=client -o yaml | $K ap
 echo "anchors declared; measuring for ${WAIT}s"
 sleep "$WAIT"
 $K get attestations -o wide
-$K get attestations -o json > results/attestation-stand-objects.json
-go run ./cmd/physis-locate check -kubeconfig $D/cluster.kubeconfig -namespace $NS | tee results/attestation-stand-check.txt
-go run ./cmd/physis-locate check -kubeconfig $D/cluster.kubeconfig -namespace $NS -json > results/attestation-stand-verdicts.json
+$K get attestations -o json > $OUT-objects.json
+go run ./cmd/physis-locate check -kubeconfig $D/cluster.kubeconfig -namespace $NS ${zcheck[@]+"${zcheck[@]}"} | tee $OUT-check.txt
+go run ./cmd/physis-locate check -kubeconfig $D/cluster.kubeconfig -namespace $NS ${zcheck[@]+"${zcheck[@]}"} -json > $OUT-verdicts.json
 for p in $($K -n $NS get pods -l app=physis-locate-stand -o name); do
   echo "== $p"; $K -n $NS logs "$p" -c agent --tail=8 2>&1 | grep 'locate:' | cut -c1-200 || true
 done
-echo "clean up with: $K -n $NS delete pods -l app=physis-locate-stand"
+for h in $(awk '$2 ~ /^ssh:/ {sub("ssh:","",$2); print $2}' "$ANCHORS" "$TARGETS" | sort -u); do
+  echo "== $h"; ssh -F "$SSH_CONFIG" "$h" "grep -h 'locate:' $SSH_DIR/*/agent.log | tail -8 | cut -c1-200"
+done
+echo "clean up with: $K -n $NS delete pods -l app=physis-locate-stand; and on the ssh hosts: pkill -f '[p]hysis-agent -name loc-'"

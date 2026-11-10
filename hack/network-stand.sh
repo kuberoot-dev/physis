@@ -354,19 +354,22 @@ signed)
   run "$SUB verify -receipt $W/receipt-forged.json"
   ;;
 windows)
-  # Contact windows on the de-fr link: a move that waits for the next
+  # Contact windows on a link (fr-pl by default): a move that waits for the next
   # window, and one longer than a window, split across two. The link's
   # windows are set for the test and removed after it.
   begin windows
   MIB=${MIB:-64}
-  for h in win-1 win-2; do pod $h $h "${NODES[1]}" DE EU "$MIB" Always -listen :7443 -transports quic; done
-  ready win-1 win-2; sleep 8
+  # The link and the holders' zone: a link whose learned speed came from
+  # direct moves (see the move and replicas scenarios).
+  WL=${WINDOW_LINK:-fr-pl}; WZ=${WINDOW_ZONE:-PL}
+  for h in wp-1 wp-2; do pod $h $h "${NODES[1]}" $WZ EU "$MIB" Always -listen :7443 -transports quic; done
+  ready wp-1 wp-2; sleep 8
   at() { date -u -r $(( $(date +%s) + $1 )) +%FT%TZ; }
   W1=$(at 60); W1E=$(at 120)
-  log "## 1. the link de-fr carries data only in [$W1, $W1E): a move planned now waits for it"
-  run "$K patch link de-fr --type merge -p '{\"spec\":{\"windows\":[{\"start\":\"$W1\",\"end\":\"$W1E\"}]}}'"
-  run "$K get link de-fr -o jsonpath='{.spec}{\"\\n\"}'"
-  H=$(ident win-1); DG=$(digest win-1)
+  log "## 1. the link $WL carries data only in [$W1, $W1E): a move planned now waits for it"
+  run "$K patch link $WL --type merge -p '{\"spec\":{\"windows\":[{\"start\":\"$W1\",\"end\":\"$W1E\"}]}}'"
+  run "$K get link $WL -o jsonpath='{.spec}{\"\\n\"}'"
+  H=$(ident wp-1); DG=$(digest wp-1)
   problem net-move win-1-$RUN "{\"class\":\"classify\",\"instance\":{\"digits\":{\"size\":100,\"offset\":0}},\"quality\":0.8,\"deadlineSeconds\":900,\"policy\":\"min-energy\",\"zones\":[\"FR\"],\"physics\":[\"cpu\"],\"data\":{\"digest\":\"$DG\",\"bytes\":$((MIB*1048576)),\"holder\":\"$H\",\"jurisdictions\":[\"EU\"]}}"
   sleep 6
   run "$K -n net-move get problem win-1-$RUN -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)[\"status\"]; p=s[\"plan\"]; print(\"phase\", s[\"phase\"], \"work start\", p[\"start\"]); print(json.dumps(p.get(\"move\"), indent=1))'"
@@ -378,25 +381,25 @@ windows)
   SECS=${WINDOW_SECONDS:-10}
   W2=$(at 40); W2E=$(at $((40+SECS))); W3=$(at 80); W3E=$(at $((80+SECS)))
   log "## 2. two windows of ${SECS} s, [$W2, $W2E) and [$W3, $W3E): a move longer than one is split across both"
-  run "$K patch link de-fr --type merge -p '{\"spec\":{\"windows\":[{\"start\":\"$W2\",\"end\":\"$W2E\"},{\"start\":\"$W3\",\"end\":\"$W3E\"}]}}'"
-  H=$(ident win-2); DG=$(digest win-2)
+  run "$K patch link $WL --type merge -p '{\"spec\":{\"windows\":[{\"start\":\"$W2\",\"end\":\"$W2E\"},{\"start\":\"$W3\",\"end\":\"$W3E\"}]}}'"
+  H=$(ident wp-2); DG=$(digest wp-2)
   problem net-move win-2-$RUN "{\"class\":\"classify\",\"instance\":{\"digits\":{\"size\":100,\"offset\":0}},\"quality\":0.8,\"deadlineSeconds\":900,\"policy\":\"min-energy\",\"zones\":[\"FR\"],\"physics\":[\"cpu\"],\"data\":{\"digest\":\"$DG\",\"bytes\":$((MIB*1048576)),\"holder\":\"$H\",\"jurisdictions\":[\"EU\"]}}"
   sleep 6
   run "$K -n net-move get problem win-2-$RUN -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)[\"status\"]; p=s.get(\"plan\") or {}; print(\"phase\", s[\"phase\"], \"work start\", p.get(\"start\"), s.get(\"message\")); print(json.dumps(p.get(\"move\"), indent=1))'"
-  run "$K -n net-move get problem win-2-$RUN -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)[\"status\"]; [print(\" \", r) for r in (s.get(\"reasons\") or []) if \"de-fr\" in r]'"
+  run "$K -n net-move get problem win-2-$RUN -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)[\"status\"]; [print(\" \", r) for r in (s.get(\"reasons\") or []) if \"$WL\" in r]'"
   run "wait_phase net-move win-2-$RUN 'Succeeded|Failed|Rejected' 600"
   run "$K -n net-move get problem win-2-$RUN -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)[\"status\"]; print(json.dumps({k:s.get(k) for k in (\"phase\",\"claimedBy\",\"replans\",\"reasonCodes\",\"moveFailures\",\"message\")}, indent=1))'"
   run "receipt net-move win-2-$RUN | python3 -c 'import json,sys; r=json.load(sys.stdin); print(json.dumps({k:r.get(k) for k in (\"substrate\",\"started\",\"finished\",\"move\")}, indent=1))'"
   run "$K -n $NS logs deploy/agent-cpu-fr | grep -E 'win-2-$RUN|window' | cut -c1-260"
   log "## 3. a disruption: the link closed until further notice; a move over it is refused with NoContact"
-  run "$K patch link de-fr --type merge -p '{\"spec\":{\"windows\":null,\"disrupted\":{\"since\":\"$(at -10)\",\"reason\":\"stand: fibre cut\"}}}'"
-  pod win-3 win-3 "${NODES[1]}" DE EU 16 Always -listen :7443 -transports quic
-  ready win-3; sleep 8
-  problem net-move win-3-$RUN "{\"class\":\"classify\",\"instance\":{\"digits\":{\"size\":100,\"offset\":0}},\"quality\":0.8,\"deadlineSeconds\":900,\"policy\":\"min-energy\",\"zones\":[\"FR\"],\"physics\":[\"cpu\"],\"data\":{\"digest\":\"$(digest win-3)\",\"bytes\":$((16*1048576)),\"holder\":\"$(ident win-3)\",\"jurisdictions\":[\"EU\"]}}"
+  run "$K patch link $WL --type merge -p '{\"spec\":{\"windows\":null,\"disrupted\":{\"since\":\"$(at -10)\",\"reason\":\"stand: fibre cut\"}}}'"
+  pod wp-3 wp-3 "${NODES[1]}" $WZ EU 16 Always -listen :7443 -transports quic
+  ready wp-3; sleep 8
+  problem net-move win-3-$RUN "{\"class\":\"classify\",\"instance\":{\"digits\":{\"size\":100,\"offset\":0}},\"quality\":0.8,\"deadlineSeconds\":900,\"policy\":\"min-energy\",\"zones\":[\"FR\"],\"physics\":[\"cpu\"],\"data\":{\"digest\":\"$(digest wp-3)\",\"bytes\":$((16*1048576)),\"holder\":\"$(ident wp-3)\",\"jurisdictions\":[\"EU\"]}}"
   run "wait_phase net-move win-3-$RUN 'Succeeded|Failed|Rejected' 60"
-  run "$K -n net-move get problem win-3-$RUN -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)[\"status\"]; print(s[\"phase\"], s.get(\"claimedBy\"), s.get(\"reasonCodes\")); [print(\" \", r) for r in (s.get(\"reasons\") or []) if \"de-fr\" in r]'"
-  run "$K patch link de-fr --type merge -p '{\"spec\":{\"windows\":null,\"disrupted\":null}}'"
-  run "$K get link de-fr -o jsonpath='{.spec}{\"\\n\"}'"
+  run "$K -n net-move get problem win-3-$RUN -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)[\"status\"]; print(s[\"phase\"], s.get(\"claimedBy\"), s.get(\"reasonCodes\")); [print(\" \", r) for r in (s.get(\"reasons\") or []) if \"$WL\" in r]'"
+  run "$K patch link $WL --type merge -p '{\"spec\":{\"windows\":null,\"disrupted\":null}}'"
+  run "$K get link $WL -o jsonpath='{.spec}{\"\\n\"}'"
   ;;
 svid)
   # physis-ca issues X.509-SVIDs to agents; an agent serves them on the
