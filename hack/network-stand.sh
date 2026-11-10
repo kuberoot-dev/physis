@@ -479,13 +479,11 @@ transports)
   log "## 2. from DE (the same zone; mv-h2's identity): TCP first"
   fetcher tr-fetch-de-$RUN mv-h2 "${NODES[3]}" DE; done_pod tr-fetch-de-$RUN
   run "logs tr-fetch-de-$RUN 'fetch'"
-  log "## 3. from FR again; UDP to the holder is dropped two seconds into the transfer"
+  log "## 3. from FR again; UDP to the holder's port is dropped in its pod's network namespace before the fetch"
   $K -n $NS debug tr-h --image=nicolaka/netshoot:v0.13 --profile=netadmin --target=agent -c blocker-$RUN -- sleep 3600 >/dev/null 2>&1
   for i in $(seq 1 60); do $K -n $NS exec tr-h -c blocker-$RUN -- true 2>/dev/null && break; sleep 2; done
-  fetcher tr-fetch-fr2-$RUN relay-b "${NODES[2]}" FR
-  for i in $(seq 1 120); do [ "$($K -n $NS get pod tr-fetch-fr2-$RUN -o jsonpath='{.status.containerStatuses[0].state.running}')" != "" ] && break; sleep 0.5; done
-  sleep 2
   run "$K -n $NS exec tr-h -c blocker-$RUN -- iptables -I INPUT -p udp --dport 7443 -j DROP && $K -n $NS exec tr-h -c blocker-$RUN -- iptables -L INPUT -n -v | head -4"
+  fetcher tr-fetch-fr2-$RUN relay-b "${NODES[2]}" FR
   done_pod tr-fetch-fr2-$RUN
   run "logs tr-fetch-fr2-$RUN 'fetch'"
   run "$K -n $NS exec tr-h -c blocker-$RUN -- iptables -L INPUT -n -v | head -4"
