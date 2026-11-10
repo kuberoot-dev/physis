@@ -327,6 +327,10 @@ type Result struct {
 	// the receipt's move); the scheduler learns the link's speed from them.
 	MoveBytes   int64   `json:"moveBytes,omitempty"`
 	MoveSeconds float64 `json:"moveSeconds,omitempty"`
+	// MoveVia is the transport the move went over (the receipt's
+	// move.via): a move through the mailbox (api-relay) crosses the API
+	// server, not the link, and teaches the link nothing.
+	MoveVia string `json:"moveVia,omitempty"`
 	// ReturnedTo is the identity the result was moved back to
 	// (spec.returnTo), and ReturnDelivered whether it acknowledged it
 	// before the agent reported.

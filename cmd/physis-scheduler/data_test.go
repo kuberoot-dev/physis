@@ -92,4 +92,12 @@ func TestLearnMove(t *testing.T) {
 	if c := s.store.Correct(plan.LinkKey("de-fr"), "seconds"); c != 2 {
 		t.Fatalf("correction %v, want 2 (half the bytes took the predicted full time)", c)
 	}
+	// A move through the mailbox, a hundred times slower, leaves the
+	// link's speed as it was.
+	relayed := &v1.ProblemStatus{Plan: &plan.Candidate{Move: &plan.Move{Link: "de-fr", Bytes: 1000, ModelSeconds: 10}},
+		Result: &v1.Result{MoveBytes: 1000, MoveSeconds: 1000, MoveVia: v1.TransportRelay}}
+	s.learnMove(relayed)
+	if c := s.store.Correct(plan.LinkKey("de-fr"), "seconds"); c != 2 {
+		t.Fatalf("correction %v after a relayed move, want 2", c)
+	}
 }

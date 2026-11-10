@@ -237,10 +237,15 @@ func returnFor(ctx context.Context, spec *v1.ProblemSpec, subs []*kube.Substrate
 
 // learnMove folds a measured move into the link's learned time. The
 // prediction is scaled to the bytes that really moved, so a dataset
-// declared with the wrong size does not teach the link a wrong speed.
+// declared with the wrong size does not teach the link a wrong speed. A
+// move through the mailbox went through the API server, at the speed of
+// etcd and of polling, and does not measure the link.
 func (s *scheduler) learnMove(st *v1.ProblemStatus) {
 	mv, res := st.Plan.Move, st.Result
 	if mv == nil || res.MoveSeconds <= 0 || res.MoveBytes <= 0 || mv.Bytes <= 0 || mv.ModelSeconds <= 0 {
+		return
+	}
+	if res.MoveVia == v1.TransportRelay {
 		return
 	}
 	if k := plan.LinkKey(mv.Link); k != "" {
