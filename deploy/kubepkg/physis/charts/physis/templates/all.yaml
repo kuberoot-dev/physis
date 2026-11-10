@@ -134,7 +134,7 @@ spec:
       containers:
       - name: scheduler
         image: {{ .Values.image }}
-        command: [/usr/local/bin/physis-scheduler, -learn, /etc/physis/learn.json, -system-namespace, {{ $ns }}{{ if .Values.mailboxPolicy.enabled }}, -mailbox-identities, physis-mailbox-identities, -sweep-messages{{ end }}]
+        command: [/usr/local/bin/physis-scheduler, -learn, /etc/physis/learn.json, -system-namespace, {{ $ns }}{{ if .Values.mailboxPolicy.enabled }}, -mailbox-identities, physis-mailbox-identities, -sweep-messages{{ end }}{{ range .Values.schedulerArgs }}, {{ . | quote }}{{ end }}]
         resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 512Mi}}
         volumeMounts: [{name: cal, mountPath: /etc/physis}]
       volumes: [{name: cal, configMap: {name: physis-calibration}}]
@@ -165,8 +165,10 @@ spec:
         image: {{ $.Values.image }}
         command: [/usr/local/bin/physis-agent, -name, {{ .name }}, -physics, {{ .physics }}, -zone, {{ .zone }}, -operator, {{ .operator }},
                   -jurisdiction, {{ .jurisdiction }}, -slots, {{ .slots | quote }}, -data, /data, -state, /state, -code, {{ $.Values.image }},
-                  -key-secret, agent-key-{{ .name }}]
-        env: [{name: POD_NAMESPACE, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}]
+                  -key-secret, agent-key-{{ .name }}{{ range $.Values.agentArgs }}, {{ . | quote }}{{ end }}]
+        env:
+        - {name: POD_NAMESPACE, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
+        - {name: POD_IP, valueFrom: {fieldRef: {fieldPath: status.podIP}}}
         resources: {requests: {cpu: 250m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}
         volumeMounts: [{name: data, mountPath: /data}, {name: state, mountPath: /state}]
       volumes:

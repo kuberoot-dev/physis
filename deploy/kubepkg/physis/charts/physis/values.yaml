@@ -23,6 +23,11 @@ fleet:
   - {name: stochastic-gb, physics: stochastic, zone: GB, operator: bitstream-gb, jurisdiction: UK, slots: 2}
   - {name: hdc-fr, physics: hdc, zone: FR, operator: hypervec-fr, jurisdiction: EU, slots: 2}
   - {name: cgra-pl, physics: cgra, zone: PL, operator: reconf-pl, jurisdiction: EU, slots: 2}
+# Extra arguments for every agent and for the scheduler, for turning on
+# features that are off by default (-listen, -relay, -prekeys, -transports,
+# -require-signed, ...; docs/network.md, "In the agent").
+agentArgs: []
+schedulerArgs: []
 # How strictly agents spread over machines: ScheduleAnyway or DoNotSchedule.
 agentSpread: ScheduleAnyway
 # Trusted principals: name -> Ed25519 public key (hex).
