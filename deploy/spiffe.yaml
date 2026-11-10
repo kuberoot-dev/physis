@@ -37,6 +37,15 @@ rules:
 - apiGroups: [""]
   resources: [configmaps]
   verbs: [create]
+# The CA key, its certificate and the issuer's identity outlive the pod in
+# one Secret (-key-secret); agents pin the identity, meshes the CA.
+- apiGroups: [""]
+  resources: [secrets]
+  resourceNames: [physis-ca-key]
+  verbs: [get]
+- apiGroups: [""]
+  resources: [secrets]
+  verbs: [create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -66,7 +75,7 @@ spec:
       - name: ca
         image: ghcr.io/kuberoot-dev/physis:0.1.0
         command: [/usr/local/bin/physis-ca, -trust-domain, physis.local, -ca-dir, /ca, -state, /state, -listen, ":7450",
-                  -advertise, "physis-ca.physis-system:7450"]
+                  -advertise, "physis-ca.physis-system:7450", -key-secret, physis-ca-key]
         env: [{name: POD_NAMESPACE, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}]
         ports: [{containerPort: 7450}]
         resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 256Mi}}

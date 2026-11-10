@@ -43,6 +43,7 @@ var (
 	staleAfter  = flag.Duration("stale-after", 60*time.Second, "a substrate silent this long gets no SVID")
 	namespace   = flag.String("namespace", envOr("POD_NAMESPACE", "physis-system"), "namespace of the principals and of the bundle ConfigMap")
 	bundleCM    = flag.String("bundle-configmap", "physis-trust-bundle", "ConfigMap the trust bundle is published in")
+	keySecret   = flag.String("key-secret", "", "Secret of -namespace keeping the CA key and certificate and the issuer's identity key, so that they outlive the pod (empty: only -ca-dir and -state)")
 )
 
 func envOr(k, d string) string {
@@ -81,11 +82,24 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	kept := false
+	if *keySecret != "" {
+		if kept, err = restoreKept(context.Background(), c, *namespace, *keySecret); err != nil {
+			log.Fatal(err)
+		}
+	}
 	ca, err := svid.LoadOrCreateCA(*caDir, td, *caValidity)
 	if err != nil {
 		log.Fatal(err)
 	}
 	key := identityKey()
+	if *keySecret != "" && !kept {
+		if err := saveKept(context.Background(), c, *namespace, *keySecret); err != nil {
+			// Another start won: exit, and come back with its CA.
+			log.Fatalf("keeping the CA in secret %s/%s: %v", *namespace, *keySecret, err)
+		}
+		log.Printf("CA and issuer identity kept in secret %s/%s", *namespace, *keySecret)
+	}
 	is := &svid.Issuer{CA: ca, Key: key, TTL: *ttl, Logf: log.Printf,
 		Auth: &authorizer{c: c, ns: *namespace, staleAfter: *staleAfter}}
 	ln, err := is.Start(*listen)
