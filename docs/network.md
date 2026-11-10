@@ -1272,7 +1272,9 @@ two-node cluster.
 ### In the agent
 
 Off by default: without `-listen` the agent opens no port and publishes no
-endpoints, so existing stands and the conformance suite are unchanged.
+endpoints, so existing stands and the conformance suite are unchanged. The
+chart passes flags to every agent and to the scheduler with the values
+`agentArgs` and `schedulerArgs`.
 
 | Flag | Meaning |
 |---|---|
@@ -1436,7 +1438,7 @@ passed; see "Pod network and services by identity", "On kuberoot".
   another language must produce the same bytes (or sign through the Go
   package).
 - An SVID is as good as the trust domain's CA. `physis-ca` holds its key on
-  disk, has no rotation of its CA certificate besides a new CA (whose bundle
+  disk and, from the chart, in a Secret of its namespace, has no rotation of its CA certificate besides a new CA (whose bundle
   is republished), and issues no JWT-SVIDs. The Workload API attests
   callers by the socket's permissions only.
 - The mailbox policy was run in a real kube-apiserver (envtest) with the
