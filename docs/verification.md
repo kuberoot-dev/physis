@@ -139,3 +139,62 @@ rejected by the API server (nanoseconds where a MicroTime is required) and
 could be starved by a slow reconcile, and the Helm chart shipped a stale
 calibration, so the new physics were alive but never planned. Both are
 fixed, with tests.
+
+## 10. The network features on the servers
+
+The network features added after the article's first version (the relay
+with sealing, prekeys and store-and-forward, data moves as plan steps with
+chunks, streams, replicas and returns, signed submissions, SPIFFE, the
+mailbox policy, contact windows, location attestation, transports by
+context, and the pod network of physis-netd) had run only in unit and
+end-to-end tests on one machine and on two Linux VMs. On 10 November 2026
+they were run on the workshop servers; `docs/network.md`, "What ran on the
+servers", has the details and `results/net-*.txt`, `results/attestation-workshop-*`
+and `results/netd-kuberoot.txt` the raw transcripts.
+
+- **Conformance.** The four-node kuberoot cluster (all four VMs on one
+  server, ws4; the others had no memory left) ran the suite 17/17 with
+  the features off, the chart's defaults, and 17/17 with them on (agents
+  listening, relaying, publishing prekeys, QUIC, location answers, SVIDs
+  from `physis-ca`, the mailbox policy with per-agent ServiceAccounts), on
+  the same build. An earlier run in the night skipped TC-14: the organoid
+  substrate it needs rests from 00:00 to 01:00 UTC, which a 15-minute
+  deadline cannot clear; the run after 01:00 passed. That is a property of
+  the test, not of the system, and is now known.
+- **Every feature** ran as a scenario of `hack/network-stand.sh` or
+  `hack/attestation-stand.sh` with agents pinned to nodes, and as far as
+  the cluster allowed with real faults: pods deleted mid-transfer (the
+  holder came back at another address), a receiver away for two minutes,
+  UDP dropped in a pod's network namespace, requests made as the agents'
+  own ServiceAccounts so that RBAC applied as well as the admission
+  policies.
+- **Location** was measured between three physical servers of one
+  Hetzner site in the Helsinki region (two of them through Ubuntu VMs
+  outside the cluster), with the anchors declared where the site is, not
+  where the stand's zones pretend to be. Round trips of 0.28 to 0.94 ms
+  give discs of 48 to 114 km: claims of Germany and Estonia were refuted,
+  an honest claim of Finland stayed inconclusive because the discs reach
+  the sea, and all twenty substrates of the fleet, which declare German,
+  French, Polish and British zones, were refuted with one anchor allowed.
+- **The pod network** ran on a second cluster of two VMs booted from the
+  physis-net distribution (built in the workshop builder with
+  `hack/physis-net-cluster.sh`): physis-netd in place of kube-proxy and
+  the CNI, over userspace WireGuard because the kuberoot kernel has none;
+  every check of `hack/physis-net-e2e.sh` passed.
+
+The servers found five defects that the tests on one machine had not:
+
+| Defect | How it showed | Fix |
+|---|---|---|
+| Progress reports of a stream outlived it | after a holder was killed mid-stream, four reports addressed to it stayed in the mailbox for the stream's hour | reports other than the last expire after five minutes (`ProgressTTL`) |
+| A link learned the speed of the mailbox | after a 64 MiB move through the API server, a direct 64 MiB move over the same link was predicted at 34 s and took 14; windows that could carry it were refused | the agent reports the transport (`result.moveVia`); moves through the mailbox teach nothing |
+| A link learned another link's speed | a move from a fallback holder over fr-pl was folded into de-pl | the agent reports the link (`result.moveLink`); only moves over the predicted link teach it |
+| A restarted CA was another trust domain | redeploying restarted `physis-ca`; its key and identity were in emptyDir, and every agent refused the new issuer it had not pinned | `-key-secret`: CA key, certificate and identity kept in a Secret; a deleted CA pod came back the same |
+| An anchor's round never finished | anchors outside the pod network waited for TCP to give up on each pod address in turn | silent substrates left out, each measurement bounded, substrates measured in parallel |
+
+Each fix has a test (the first two were seen to fail without their fix),
+and the suite was run again on the build with all of them. What still has not run on the servers: Homa and MPTCP (the kuberoot
+kernel has neither, and the cluster network drops IP protocol 146), a
+workload SVID during a run, erasure of an expired prekey, and a receiver
+restarted mid-move, which the chart's emptyDir state would turn into a
+fresh start.

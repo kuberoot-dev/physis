@@ -340,7 +340,13 @@ the link's raw prediction scaled to the bytes that really moved and keeps an
 EWMA correction under `link:<name>/seconds` in the learn store; the planner
 multiplies the link's predicted time by it. Scaling by the measured bytes
 means a dataset declared with a wrong size does not teach the link a wrong
-speed. Undeclared paths have no speed to correct.
+speed. Undeclared paths have no speed to correct. The agent reports the
+transport and the link the data really came over (`result.moveVia`,
+`result.moveLink`), and the scheduler learns only from direct moves over
+the link it predicted: a move through the mailbox runs at the speed of the
+API server, and one from a fallback holder came over another link. On the
+cluster both had first been folded into the planned link and made the next
+direct move look two to three times slower than it was.
 
 ### Chunked data
 
@@ -406,7 +412,11 @@ receiver whose stream stalls for `RelayWait` asks again, with the index of
 the first chunk it lacks, and a holder that restarted without any memory of
 the stream starts a new one there. Every message of a stream carries its
 expiry (`StreamTTL`, 1 h for moves), and what an abandoned stream leaves,
-at most a window and the manifest pages, is swept with it. Limits are
+at most a window and the manifest pages, is swept with it. The receiver's
+progress reports, except the last one, expire after `ProgressTTL` (5 min)
+rather than with the stream: the reports it posts to a holder that went
+away are read by nobody once the holder comes back without memory of the
+stream and is asked again under a new nonce. Limits are
 server settings (`identity.StreamLimits`): window, concurrent streams (16,
 then the request is answered `ErrBusy` and asked again), largest object
 (16 GiB), resend interval; the size of one message stays `MaxRelayBytes`.
@@ -606,7 +616,9 @@ every Linux run, but over one path: neither VM has a second interface, and
 no MPTCP path-manager endpoints were configured, so aggregation and
 survival of a lost path were not exercised. quic-go could not raise the
 UDP receive buffer (`net.core.rmem_max` left at its default), which limits
-QUIC here.
+QUIC here. Between the nodes of the kuberoot cluster, see "What ran on the
+servers": QUIC between zones and TCP inside one, the fallback from QUIC to
+TCP, and neither MPTCP nor Homa, which the kuberoot kernel does not have.
 ### Contact windows
 
 A `Link` may carry a contact plan, as delay-tolerant networking describes
@@ -724,7 +736,11 @@ substrate checks that the challenge is signed by the peer of the
 connection and answers with its identity key's signature over the nonce,
 both identities and the purpose `locate`. The anchor checks every answer
 against the substrate's key and that nonce; one wrong answer (another key,
-an answer to an earlier nonce) fails the whole probe. Of several challenges
+an answer to an earlier nonce) fails the whole probe. A round leaves out
+substrates silent for over two minutes, gives each measurement ten
+seconds and measures up to eight substrates at once (`locate.Anchoring`
+`StaleAfter`, `Timeout`, `Parallel`), so that endpoints an anchor cannot
+reach do not hold up the round; concurrency can only add delay. Of several challenges
 (`-anchor-probes`) the fastest round trip counts. The anchor signs a
 measurement (anchor, target, nonce, the target's answer, round trip, number
 of challenges, time) and keeps its latest one for each substrate in that
@@ -947,7 +963,10 @@ identities to SPIFFE IDs in a trust domain (`physis.local` by default):
 
 **Issuing.** `physis-ca` (new command, `deploy/spiffe.yaml`, chart value
 `spiffe.enabled`) is the trust domain's CA: an ECDSA P-256 key and a
-self-signed CA certificate carrying `spiffe://<td>` (kept in `-ca-dir`).
+self-signed CA certificate carrying `spiffe://<td>` (kept in `-ca-dir`,
+and with `-key-secret`, which the chart sets, in one Secret with the
+issuer's identity key, so that a restarted CA is the same CA with the same
+identity: agents pin that identity and meshes trust that certificate).
 It serves `POST /physis/v1/svid` on the identity channel, with its own
 physis identity. The caller proves its identity in the TLS 1.3 handshake
 and sends a PKCS#10 request signed by a fresh ECDSA key of its own; the
@@ -1207,9 +1226,27 @@ and the local path provisioner reached the API server through the
 lacked the loopback plugin: containerd failed twenty sandboxes after the
 plugin's ADD and never called DEL, so their addresses stayed allocated;
 physis-netd now releases an attachment whose network namespace has been
-gone for two minutes, and released those twenty. Not run yet: kuberoot
-and the distribution builder (`hack/physis-net-distro.sh`), and the
-userspace tunnel under Kubernetes (it ran on the bare machines).
+gone for two minutes, and released those twenty.
+
+**On kuberoot.** `hack/physis-net-cluster.sh` builds the distribution of
+`hack/physis-net-distro.sh` for amd64 in the workshop builder; two VMs
+booted it with `kuberoot.pod-network=none` and formed one cluster
+(kuberoot 0.1.0-dev physis-net, Linux 6.18.55, Kubernetes 1.37.1). There
+physis-netd is the only pod network and Service proxy, a node service in
+the place of kube-proxy, and every check of `hack/physis-net-e2e.sh`
+passed (`results/netd-kuberoot.txt`, with physis-netd's own logs read
+from the node API): pod to pod across the nodes, a ClusterIP Service by
+address and by DNS name, an identity service and a substrate-selector
+service, the identity service keeping its ClusterIP while following the
+identity to the other node, and under an EU policy the EU client admitted
+and the UK client refused. The kuberoot kernel has no WireGuard; the
+daemon said so (`kernel WireGuard unavailable (operation not supported);
+using wireguard-go in process`) and the tunnel between the nodes was the
+userspace one, so it has now run under Kubernetes too. The second node
+first came up as a cluster of its own, with that cluster's pod range,
+and when it joined the first, physis-netd took the new range and rewrote
+the network list. Its first second of watches was refused (the RBAC
+add-on was applied after the daemon started) and retried.
 
 **On a node.** `physis-netd run` flags:
 
@@ -1291,6 +1328,78 @@ matched; C in GB/UK was refused with "substrate c is under jurisdiction UK,
 the data allows [EU]"; B was restarted on another port, published the new
 endpoint, and A fetched again by the same address.
 
+## What ran on the servers
+
+Everything below ran on 10 November 2026 on the four-node kuberoot cluster
+of the workshop tenant (kuberoot 0.1.0-dev edge, Linux 6.18.55, Kubernetes
+1.37.1; p1 `kuberoot-be113c` the control plane, p2 `fc6aaf`, p3 `0e556e`,
+p4 `7a7463`), with physis from the chart and the agents' extra flags
+through the new `agentArgs` value (`results/conformance-kuberoot-workshop-net-on.values.yaml`):
+`-listen :7443 -relay -prekeys -transports quic,mptcp -locatable`, SVIDs
+from `physis-ca` (`spiffe.enabled`), the mailbox policy with per-agent
+ServiceAccounts (`mailboxPolicy.enabled`). All four VMs ran on one server,
+ws4: the other three had no memory left for them. Two Ubuntu VMs, lnx1 on
+ws2 and lnx2 on ws3, joined the location measurements from outside the
+cluster. Conformance is 17/17 with the features off and on, on the same
+build (`results/conformance-kuberoot-workshop-net-{off,on}.json`). The
+scenarios are `hack/network-stand.sh` and `hack/attestation-stand.sh`;
+their agents run as pods pinned to nodes with their state on the node, so a
+deleted pod comes back as the same agent with the same chunks and prekeys.
+
+| Feature | What ran | Result | Evidence |
+|---|---|---|---|
+| Store and forward, sealed to prekeys | A (DE, p4) sends 6 MiB to B (FR, p1), both relay-only with `-prekeys`; B's pod is deleted first and comes back 2 min later | 24 Message objects sealed to B's prekey wait; B takes them, acknowledges, A learns of the delivery; the mailbox is empty after | `results/net-relay-2026-11-10.txt` |
+| Large move as a plan step | 256 MiB held in DE, work allowed only in FR | the plan carries the move; cpu-fr moves it by identity over QUIC in 55 s, computes, signs the receipt with the move; then announces the digest in `status.holds` | `results/net-move-2026-11-10.txt` |
+| ... with the holder killed mid-move | the holder's pod deleted 3 s into a second 256 MiB move, back 30 s later at another pod address | the move continues from the identity's new address, over TCP after QUIC, in 106 s, `retries: 1` | same |
+| ... through the mailbox | 64 MiB from a relay-only holder, killed in the middle for 40 s; the result returned to it (`returnTo: holder`) | asked again from the first missing chunk, `via: api-relay`, `retries: 1`; the result pushed back as a stream and acknowledged | `results/net-relay-move-2026-11-10.txt` |
+| ... from replicas | the dataset held by its holder and by cpu-fr (which computed on it); work only in PL; the planned holder stopped after planning | cpu-pl falls back to cpu-fr over fr-pl, `fallbacks: 1` | `results/net-replicas-2026-11-10.txt` |
+| Signed submissions | a person's mandate delegating to a bot's key; an agent with `-require-signed` under a scheduler without it; then the scheduler with it | the agent itself refuses unsigned work (`SignatureMissing`); signed work runs with `status.workload`; unsigned, a stranger's key and a spec changed after signing are refused (`SignatureMissing`, `SignerNotDelegated`, `SignatureInvalid`); the receipt's signature verifies offline (`physis-submit verify`), a forged workload does not | `results/net-signed-2026-11-10.txt` |
+| SPIFFE | `physis-ca`, agents with `-svid-ca -workload-api -listen-svid`, go-spiffe clients | SVIDs issued to live substrates (refused until the agent's Substrate exists); go-spiffe's Workload API client reads them as the agent's user, another user is refused by the socket; a go-spiffe mesh client fetches 4 MiB from another agent's SPIFFE listener and refuses a server with another ID; files in spiffe-helper's layout; a deleted CA pod comes back with the same CA and identity | `results/net-svid-2026-11-10.txt`, `results/net-ca-restart-2026-11-10.txt` |
+| Mailbox policy | requests as the agents' own ServiceAccounts, RBAC applying | sending as oneself admitted; in another's name, with a label naming a third, from the shared account: refused by the policy; deleting another's message refused, the recipient's and the sweeper's delete admitted; writing another substrate's status refused by `physis-substrate-owner`; relabelling refused by RBAC already (agents hold no update on messages) | `results/net-mailbox-policy-2026-11-10.txt` |
+| Contact windows | the link fr-pl given a window, then two of 10 s, then a disruption | the move waits 51 s for its window and runs inside it; a move longer than one window is planned across both and runs so (`the window closed ... continuing in the next`, 194 chunks kept, 62 moved in the second); a disruption refuses with `NoContact` and the link's reason | `results/net-windows-2026-11-10.txt` |
+| Transports | holder in DE with `-transports quic,mptcp,homa`, fetchers in FR and DE, then UDP dropped in the holder's network namespace | published: https and quic only; FR fetches over QUIC, DE over TCP, each with its reason; with UDP dropped, QUIC times out and the fetch finishes over TCP (`fallbacks [quic]`) | `results/net-transports-2026-11-10.txt` |
+| Location attestation | anchors on ws4 (host network on p1), ws2 (lnx1), ws3 (lnx2), declared at the site, Helsinki; targets on ws4 declaring FI, EE and DE; coarse FI and EE outlines (`hack/attestation-zones-fi-ee.geojson`) | see below | `results/attestation-workshop-*` |
+
+**What the delay method distinguishes at this scale.** The site is in the
+Helsinki region (ws4's public address geolocates to Helsinki); every anchor
+was declared at 60.29 N, 24.99 E with 20 km of uncertainty, the only honest
+statement available for three servers in one site. The fastest round trips
+were 0.28 to 0.54 ms from the anchor on ws4 to the targets on the same
+server and 0.66 to 0.94 ms from the VMs on ws2 and ws3, so the discs, with
+the anchors' 20 km, have radii of 48 to 114 km: virtualisation and the cluster network cost more
+than the distance. The target declaring DE is refuted; so is the one
+declaring EE, because 48 km around Helsinki do not reach Estonia across the
+gulf; the honest target declaring FI is inconclusive, because the same
+disc crosses the coast into the sea. Judged with a single anchor, all
+twenty substrates of the fleet, which declare DE, FR, PL and GB, are
+refuted: they run in Finland (`results/attestation-workshop-check-min1.txt`).
+Within one site the method refutes claims a hundred kilometres away or
+more; it cannot attest a zone whose border is closer than the discs, and
+three anchors in one place give no more than one.
+
+**Bugs found on the servers, all fixed with tests:** progress reports of a
+stream left in the mailbox until the stream expired (`ProgressTTL`); a
+link's speed learned from moves through the mailbox and from fallback
+holders (`result.moveVia`, `result.moveLink`); a restarted CA becoming
+another trust domain (`physis-ca -key-secret`); an anchor's round held up
+by endpoints it cannot reach (`Anchoring.Timeout`, `StaleAfter`,
+`Parallel`).
+
+**Not run there.** Homa between machines: the cluster network drops IP
+protocol 146 (seen between lnx1 and lnx2 before) and the kuberoot kernel
+has no Homa; MPTCP: the kuberoot kernel has none (`/proc/sys/net/mptcp`
+absent), so it is not published; workload SVIDs while a problem runs (the
+problems were too short to catch); forward secrecy after a prekey is
+erased; a receiver restarted in the middle of a move (the agents' chunk
+stores in the chart are emptyDir: a new pod starts from nothing, and an
+agent with `-prekeys` loses the prekeys that messages already waiting for
+it were sealed to).
+
+**The pod network on kuberoot** ran on a second, two-node cluster (the
+four VMs above halted to free the server's memory), with physis-netd in
+place of kube-proxy and the CNI: every check of `hack/physis-net-e2e.sh`
+passed; see "Pod network and services by identity", "On kuberoot".
+
 ## What this proves and what it does not
 
 - A peer that completes the handshake holds the identity's private key. An
@@ -1333,7 +1442,9 @@ endpoint, and A fetched again by the same address.
 - The mailbox policy was run in a real kube-apiserver (envtest) with the
   requests impersonating ServiceAccounts; RBAC was bypassed there (the
   impersonated users were also in `system:masters`), so the test shows
-  what admission alone refuses. It has not run on the stands' clusters.
+  what admission alone refuses. On the four-node kuberoot cluster it ran
+  with the chart's per-agent ServiceAccounts and their real RBAC
+  (requests made as those accounts): see "What ran on the servers".
 - Data moves and is kept chunk by chunk, and a test moves an object six
   times the memory budget it allows itself. The chunk store is a directory
   of files on one disk; it has no replication of its own, no erasure coding
@@ -1382,7 +1493,7 @@ endpoint, and A fetched again by the same address.
 | `TestFetchIntoResumes` | a move broken after four chunks resumes with another holder (one keeping a plain file, one a chunk store) that drops the connection once more; only the missing chunks move |
 | `TestCorruptedChunkDetected` | one damaged chunk on the direct channel: earlier chunks kept, the damaged one not, nothing committed, `ErrDigestMismatch`; through the mailbox the holder refuses to send it; a manifest naming the digest but describing other content is not committed |
 | `TestStreamMoveThroughMailbox` | 20 MiB from a relay-only holder with a window of 3: at most 4 messages in the mailbox at once, none left after |
-| `TestStreamResumesAfterHolderRestart` | the holder restarts without memory mid-stream; the receiver asks again from the first missing chunk and every chunk moves once |
+| `TestStreamResumesAfterHolderRestart` | the holder restarts without memory mid-stream; the receiver asks again from the first missing chunk and every chunk moves once; the progress reports posted to the holder while it was away are gone once `ProgressTTL` passes |
 | `TestPushStream` | an object over the bundle limit sent with `SendBundle` goes as a stream; only the window waits while the recipient is away; delivered and acknowledged; a recipient with a smaller limit refuses and the sender learns `ErrTooLarge` |
 | `TestLocalStoreFilesAndMigration` | files served in place by name and by content; paths refused; migration into the chunk store and announcement; non-overlapping restrictions allow nobody |
 | `TestFetchByDigest`, `TestIsDigest`, `TestDirStoreByContent` | fetch by content; a holder serving other bytes under the digest fails with `ErrDigestMismatch`; lookup by content in a directory |
@@ -1392,7 +1503,7 @@ endpoint, and A fetched again by the same address.
 | `TestMoveByIdentityThenCompute` (agent) | two in-process agents: the destination fetches the dataset by identity from the holder, checks the digest, keeps it, computes on it; the signed receipt and the result carry the move |
 | `TestCorruptedHolderFailsTheMoveNotTheComputation` (agent) | a holder with corrupted bytes: problem back in the pool with `DataCorrupt`, a failure record, no receipt, nothing kept |
 | `TestHolderPolicyRefusesTheMove` (agent) | the holder's policy refuses the receiver: `MoveRefused` |
-| `TestDataForResolvesTheHolder`, `TestAfterFailedMoves`, `TestLearnMove` (scheduler) | resolution of the holder and refusals; what failed moves change; link learning scaled by measured bytes |
+| `TestDataForResolvesTheHolder`, `TestAfterFailedMoves`, `TestLearnMove` (scheduler) | resolution of the holder and refusals; what failed moves change; link learning scaled by measured bytes, and none from a move through the mailbox or from a fallback holder over another link |
 | `TestHolderChoicePerCandidate` (plan) | three holders: the cheapest in energy for min-energy, the fastest for fastest, the one behind a forbidden path never, fallbacks in order, refusing holders skipped, no move on a replica |
 | `TestResultReturnIsPriced` (plan) | the return step from the link, its energy in the candidate, its start at the work's end, none on the holder itself, dropped when it would arrive after the deadline or has no link |
 | `TestDataForReplicasAndAnnouncements`, `TestAfterFailedMovesWithReplicas`, `TestReturnFor` (scheduler) | listed and announced holders, silent ones left out, none at all; a corrupt holder dropped, a refusal kept per pair, failures per holder; `spec.returnTo` resolution |
@@ -1423,6 +1534,7 @@ endpoint, and A fetched again by the same address.
 | `TestOutboxReleasesAtWindow`, `TestOutboxExpiryAndPolicy` | a bundle stays with the sender while the link is down and is released, delivered and acknowledged when the window opens; one whose window comes after its expiry is dropped; an unscheduled link sends at once; a refusal is immediate; a disrupted link holds bundles |
 | `TestResumeDigest` | a whole-object fetch stopped part way keeps its bytes and continues; a wrong prefix fails the digest |
 | `TestMoveSplitAcrossWindows`, `TestChunkedMoveSplitAcrossWindows` (agent) | the agent's move (whole and chunked into the store) runs in the first window until it closes and finishes in the second, no chunk arrives between them, the measured time excludes the wait; windows too short fail as such |
+| `TestAnchorRoundBoundsEachProbe` (locate) | a round with five endpoints that cannot be reached and a silent substrate measures the live one in under three seconds and leaves the silent one out |
 | `TestDistance`, `TestBuiltinZones`, `TestParseZonesRejectsMalformed` (locate) | great-circle distance and the light bound; cities inside their zones and in no other, Brussels and Geneva outside FR and DE; malformed GeoJSON refused, multipolygons read |
 | `TestRegionRelate` (locate) | a disc inside France with its margin, one straddling the border and the Channel, two straddling discs whose intersection is inside, a disc around London outside, disjoint discs empty, nested discs, a notch of the outline reaching into a region whose boundary is all inside |
 | `TestHonestSubstrateIsAttested` (locate) | simulated round trips (light in fibre over a route 1.2 times the great circle, plus 0.2 ms) from four French anchors to a substrate in Orléans: attested in FR/EU with confidence 1, expiry an hour after the oldest measurement; the same measurements refute DE |
@@ -1489,6 +1601,7 @@ pruning.
 | `TestSPIFFEIDs` | the mapping both ways; workload, mandate and malformed IDs name no key |
 | `TestIssuedSVIDsVerifyWithGoSpiffe` | `x509svid.Verify` accepts an issued SVID and `x509svid.ParseRaw` its key; it refuses one expired, against another trust domain's bundle, signed by another CA of the same name, and the CA certificate as a leaf; no SVID outside the trust domain or beyond the CA |
 | `TestCAPersists` | the CA reloads from disk, refuses another trust domain, key 0600 |
+| `TestCAOutlivesThePod` (CA) | the first start keeps CA and identity in the Secret; a start with empty directories comes back with the same CA certificate and identity; a second first start that lost the race is told so |
 | `TestIssuerOverIdentityChannel` | substrate and workload SVIDs to the entitled identity; refusals for others; the client refuses a CA that is not the pinned identity; no SVID over an Ed25519 key |
 | `TestIssuerDecidesFromTheAPI` (CA) | live and silent substrates, unregistered keys, the claimant of a running problem and another substrate, delegates and strangers for agent SVIDs, mandate SVIDs for principal, delegate and a substrate; the published bundle parses with `spiffebundle.Parse` |
 | `TestFilesForSpiffeHelperConsumers` | files loaded with `x509svid.Load` and `x509bundle.Load` verify; key 0600; a rotation replaces them |
@@ -1553,9 +1666,9 @@ carry the same CRDs as `deploy/crds.yaml`.
   a stream already in the mailbox is not held back when a window closes;
   fallback holders are fetched from without regard to windows.
 - **The pod network on kuberoot and at scale.** physis-netd and physis-cni
-  ran on two bare Linux machines and on a two-node k3s; on kuberoot (the
-  distribution of `hack/physis-net-distro.sh`, whose kernel has no
-  WireGuard, so the userspace tunnel is used) they have not run yet. IPv4 only; no
+  ran on two bare Linux machines, on a two-node k3s and on a two-node
+  kuberoot cluster of the physis-net distribution (userspace tunnel); not
+  on more nodes, and not together with physis's agents. IPv4 only; no
   session affinity, externalTrafficPolicy Local, LoadBalancer, hostPort or
   NetworkPolicy objects; the whole table is rewritten on every change,
   which is fine for hundreds of services, not for tens of thousands;
@@ -1569,7 +1682,8 @@ carry the same CRDs as `deploy/crds.yaml`.
   independent anchor operators, outlines finer than the shipped coarse
   ones, and routing-aware bounds tighter than the light bound are design.
   The measurements were exercised on localhost and with simulated round
-  trips, not yet between sites.
+  trips, and between three servers of one site (Helsinki), not yet between
+  sites.
 
 ## Relation to the article's network section
 
