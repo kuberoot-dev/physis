@@ -1,0 +1,87 @@
+# replicas, 2026-11-10T00:51:21Z, image localhost:5001/physis:net-1794270121
+NAME              STATUS   ROLES           AGE   VERSION   INTERNAL-IP     EXTERNAL-IP   OS-IMAGE                    KERNEL-VERSION             CONTAINER-RUNTIME
+kuberoot-0e556e   Ready    <none>          37m   v1.37.1   10.244.16.241   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-7a7463   Ready    <none>          37m   v1.37.1   10.244.17.1     <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-be113c   Ready    control-plane   40m   v1.37.1   10.244.16.240   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-fc6aaf   Ready    <none>          37m   v1.37.1   10.244.16.239   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig get substrate cpu-fr -o jsonpath='{.status.holds}{"\n"}'
+["sha256:69f59c273b6e669ac32a6dd5e1b2cb63333d8b004f9696447aee2d422ce63763","sha256:03ad77e91ad152109074e882c8364bd0fa1b830863805b8a06f7c084ebea1cef","sha256:3f254f40759741d2943f4107b5482ae44d7cad24a89061a829821c2321eec613","sha256:0504761fda8f8e33827ef4b8ecb2013668cae04dc1443946d00f9ab0996a6c62"]
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-move get problem rep-plan-1751 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(json.dumps(s["plan"].get("move"), indent=1))'
+{
+ "bytes": 268435456,
+ "digest": "sha256:0504761fda8f8e33827ef4b8ecb2013668cae04dc1443946d00f9ab0996a6c62",
+ "fallbacks": [
+  {
+   "from": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+   "fromSubstrate": "cpu-fr",
+   "joules": 1280.43712512,
+   "link": "fr-pl",
+   "seconds": 0.2347483648
+  }
+ ],
+ "from": "physis:57b3ecnyc5dcwguhbqzvchlhe3aqfr6qa5fagcw5y42eth6smsg4yya",
+ "fromSubstrate": "mv-h1",
+ "joules": 1280.43712512,
+ "link": "de-pl",
+ "modelSeconds": 0.22674836480000002,
+ "seconds": 0.22674836480000002,
+ "start": "2026-11-10T00:51:31.485765486Z",
+ "to": "physis:b6p3nhryu3nst2etbrtni6nemmst6jdlojdkgo3z2agp4qh2nhni63q",
+ "toSubstrate": "cpu-pl"
+}
+## the cheapest holder for PL is mv-h1: it is stopped, then the work is submitted within the scheduler's 30 s of grace
+$ wait_phase net-move rep-1-1751 'Succeeded|Failed|Rejected' 600
+Succeeded
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-move get problem rep-1-1751 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(json.dumps({k:s.get(k) for k in ("phase","claimedBy","replans","reasonCodes","moveFailures")}, indent=1)); print(json.dumps(s["plan"].get("move"), indent=1))'
+{
+ "phase": "Succeeded",
+ "claimedBy": "cpu-pl",
+ "replans": null,
+ "reasonCodes": [
+  "ZoneNotAllowed"
+ ],
+ "moveFailures": null
+}
+{
+ "bytes": 268435456,
+ "digest": "sha256:0504761fda8f8e33827ef4b8ecb2013668cae04dc1443946d00f9ab0996a6c62",
+ "fallbacks": [
+  {
+   "from": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+   "fromSubstrate": "cpu-fr",
+   "joules": 1280.43712512,
+   "link": "fr-pl",
+   "seconds": 0.2347483648
+  }
+ ],
+ "from": "physis:57b3ecnyc5dcwguhbqzvchlhe3aqfr6qa5fagcw5y42eth6smsg4yya",
+ "fromSubstrate": "mv-h1",
+ "joules": 1280.43712512,
+ "link": "de-pl",
+ "modelSeconds": 0.22674836480000002,
+ "seconds": 0.22674836480000002,
+ "start": "2026-11-10T00:51:46.081317191Z",
+ "to": "physis:b6p3nhryu3nst2etbrtni6nemmst6jdlojdkgo3z2agp4qh2nhni63q",
+ "toSubstrate": "cpu-pl"
+}
+$ receipt net-move rep-1-1751 | python3 -c 'import json,sys; r=json.load(sys.stdin); print(json.dumps({k:r.get(k) for k in ("substrate","dataDigest","move")}, indent=1))'
+{
+ "substrate": "cpu-pl",
+ "dataDigest": "sha256:0504761fda8f8e33827ef4b8ecb2013668cae04dc1443946d00f9ab0996a6c62",
+ "move": {
+  "bytes": 268435456,
+  "digest": "sha256:0504761fda8f8e33827ef4b8ecb2013668cae04dc1443946d00f9ab0996a6c62",
+  "fallbacks": 1,
+  "from": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+  "link": "fr-pl",
+  "seconds": 51.698782275,
+  "started": "2026-11-10T00:52:28.665776945Z",
+  "to": "physis:b6p3nhryu3nst2etbrtni6nemmst6jdlojdkgo3z2agp4qh2nhni63q",
+  "via": "quic"
+ }
+}
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs deploy/agent-cpu-pl | grep -E 'rep-1-1751' | cut -c1-260
+Defaulted container "agent" out of: agent, data (init)
+2026/11/10 00:52:28 net-move/rep-1-1751: moving sha256:0504761fda8f8e33827ef4b8ecb2013668cae04dc1443946d00f9ab0996a6c62 from physis:57b3ecnyc5dc failed: identity: fetch sha256:0504761fda8f8e33827ef4b8ecb2013668cae04dc1443946d00f9ab0996a6c62 from physis:57b3ecn
+2026/11/10 00:53:20 net-move/rep-1-1751: moved 268435456 bytes of sha256:0504761fda8f8e33827ef4b8ecb2013668cae04dc1443946d00f9ab0996a6c62 from physis:zj6eacbcvb5p in 51.7s via quic (1024 of 1024 chunks, 0 resumed, after 1 failed holders)
+2026/11/10 00:53:27 net-move/rep-1-1751 done: exact-fp/fp64 quality 1.0000, device 6.2e-05s 0.000375J, host CPU 6.2e-05s

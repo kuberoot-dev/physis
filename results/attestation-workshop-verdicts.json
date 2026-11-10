@@ -1,0 +1,411 @@
+[
+  {
+    "substrate": "adiabatic-fr",
+    "zone": "FR",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "FR",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "analog-imc-fr",
+    "zone": "FR",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "FR",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "cgra-pl",
+    "zone": "PL",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "PL",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "cpu-de",
+    "zone": "DE",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "DE",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "cpu-fr",
+    "zone": "FR",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "FR",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "cpu-gb",
+    "zone": "GB",
+    "jurisdiction": "UK",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "GB",
+      "jurisdiction": "UK",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "cpu-pl",
+    "zone": "PL",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "PL",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "dataflow-pl",
+    "zone": "PL",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "PL",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "hdc-fr",
+    "zone": "FR",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "FR",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "ising-digital-pl",
+    "zone": "PL",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "PL",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "loc-de-claim",
+    "zone": "DE",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Refuted",
+      "zone": "DE",
+      "jurisdiction": "EU",
+      "anchors": [
+        "a-ws2",
+        "a-ws3",
+        "a-ws4"
+      ],
+      "confidence": 0,
+      "attestedAt": "2026-11-10T01:39:18.486025955Z",
+      "discs": [
+        {
+          "center": {
+            "lat": 60.29,
+            "lon": 24.99
+          },
+          "radiusKm": 86.22994995972132
+        },
+        {
+          "center": {
+            "lat": 60.29,
+            "lon": 24.99
+          },
+          "radiusKm": 106.75254246456933
+        },
+        {
+          "center": {
+            "lat": 60.29,
+            "lon": 24.99
+          },
+          "radiusKm": 52.010939287865995
+        }
+      ],
+      "reasons": [
+        "every point the measurements allow is outside DE"
+      ]
+    }
+  },
+  {
+    "substrate": "loc-ee-claim",
+    "zone": "EE",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Refuted",
+      "zone": "EE",
+      "jurisdiction": "EU",
+      "anchors": [
+        "a-ws2",
+        "a-ws3",
+        "a-ws4"
+      ],
+      "confidence": 0,
+      "attestedAt": "2026-11-10T01:39:18.486708473Z",
+      "discs": [
+        {
+          "center": {
+            "lat": 60.29,
+            "lon": 24.99
+          },
+          "radiusKm": 99.37684855121466
+        },
+        {
+          "center": {
+            "lat": 60.29,
+            "lon": 24.99
+          },
+          "radiusKm": 113.60869604820999
+        },
+        {
+          "center": {
+            "lat": 60.29,
+            "lon": 24.99
+          },
+          "radiusKm": 48.059674691426
+        }
+      ],
+      "reasons": [
+        "every point the measurements allow is outside EE"
+      ]
+    }
+  },
+  {
+    "substrate": "loc-fi-honest",
+    "zone": "FI",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Inconclusive",
+      "zone": "FI",
+      "jurisdiction": "EU",
+      "anchors": [
+        "a-ws2",
+        "a-ws3",
+        "a-ws4"
+      ],
+      "confidence": 0,
+      "attestedAt": "2026-11-10T01:39:18.495000903Z",
+      "discs": [
+        {
+          "center": {
+            "lat": 60.29,
+            "lon": 24.99
+          },
+          "radiusKm": 99.34886792180133
+        },
+        {
+          "center": {
+            "lat": 60.29,
+            "lon": 24.99
+          },
+          "radiusKm": 103.59272995724933
+        },
+        {
+          "center": {
+            "lat": 60.29,
+            "lon": 24.99
+          },
+          "radiusKm": 73.62237800017
+        }
+      ],
+      "reasons": [
+        "the measurements allow points outside FI"
+      ]
+    }
+  },
+  {
+    "substrate": "neuromorphic-pl",
+    "zone": "PL",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "PL",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "optical-ising-gb",
+    "zone": "GB",
+    "jurisdiction": "UK",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "GB",
+      "jurisdiction": "UK",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "organoid-fr",
+    "zone": "FR",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "FR",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "pbit-gb",
+    "zone": "GB",
+    "jurisdiction": "UK",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "GB",
+      "jurisdiction": "UK",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "photonic-de",
+    "zone": "DE",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "DE",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "pim-dram-fr",
+    "zone": "FR",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "FR",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "qpu-de",
+    "zone": "DE",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "DE",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "sfq-de",
+    "zone": "DE",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "DE",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "stochastic-gb",
+    "zone": "GB",
+    "jurisdiction": "UK",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "GB",
+      "jurisdiction": "UK",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  },
+  {
+    "substrate": "systolic-de",
+    "zone": "DE",
+    "jurisdiction": "EU",
+    "verdict": {
+      "status": "Insufficient",
+      "zone": "DE",
+      "jurisdiction": "EU",
+      "confidence": 0,
+      "reasons": [
+        "1 valid fresh measurements from distinct anchors, 2 required"
+      ]
+    }
+  }
+]

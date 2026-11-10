@@ -1,0 +1,11 @@
+# physis-ca restart, 2026-11-10T01:12:46Z, image net-1794273053
+$ kubectl -n physis-system logs deploy/physis-ca | head -2
+2026/11/10 01:12:18 CA and issuer identity kept in secret physis-system/physis-ca-key
+2026/11/10 01:12:18 trust domain physis.local: CA physis trust domain physis.local, issuer physis:n5towz536qczh53oso7uwgjkspsp27sqwz47sfufx7cjlchpiq5rxua on physis-ca.physis-system:7450
+$ kubectl -n physis-system delete pod -l app=physis-ca
+pod "physis-ca-6886bb4c78-jvgqc" deleted from physis-system namespace
+deployment "physis-ca" successfully rolled out
+$ kubectl -n physis-system logs deploy/physis-ca | head -2   # the new pod
+2026/11/10 01:12:49 trust domain physis.local: CA physis trust domain physis.local, issuer physis:n5towz536qczh53oso7uwgjkspsp27sqwz47sfufx7cjlchpiq5rxua on physis-ca.physis-system:7450
+NAME                         READY   STATUS    RESTARTS   AGE
+physis-ca-6886bb4c78-szmb2   1/1     Running   0          8s

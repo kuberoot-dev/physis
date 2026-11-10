@@ -1,0 +1,33 @@
+# transports, 2026-11-10T01:43:47Z, image localhost:5001/physis:net-1794274442
+NAME              STATUS   ROLES           AGE   VERSION   INTERNAL-IP     EXTERNAL-IP   OS-IMAGE                    KERNEL-VERSION             CONTAINER-RUNTIME
+kuberoot-0e556e   Ready    <none>          90m   v1.37.1   10.244.16.241   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-7a7463   Ready    <none>          90m   v1.37.1   10.244.17.1     <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-be113c   Ready    control-plane   92m   v1.37.1   10.244.16.240   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-fc6aaf   Ready    <none>          90m   v1.37.1   10.244.16.239   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+$ logs tr-h 'identity|transport|homa|multipath|quic'
+2026/11/10 01:41:51 identity physis:mzzes2zlermmpfud6zteruwyw3pb6zr2gyg4o6oetetg3wwnfz2fblq serves /state/objects on [::]:7443, published as 10.200.5.68:7443
+2026/11/10 01:41:51 identity: quic on udp [::]:7443
+2026/11/10 01:41:51 identity: multipath TCP: kernel without MPTCP (open /proc/sys/net/mptcp/enabled: no such file or directory); the listener takes plain TCP, mptcp is not published
+2026/11/10 01:41:51 identity: homa on :7443: homa: not available: socket(AF_INET6, SOCK_DGRAM, IPPROTO_HOMA): protocol not supported; kernel module homa is not loaded; not published
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig get substrate tr-h -o jsonpath='{.status.endpoints}{"\n"}'
+[{"address":"10.200.5.68:7443","transport":"https"},{"address":"10.200.5.68:7443","transport":"quic"}]
+## 1. from FR (another zone; relay-b's identity): QUIC first
+$ logs tr-fetch-fr-1843 'fetch'
+2026/11/10 01:44:23 fetched 33554432 bytes, sha256:e249ef6bb0db89709222d1c9390d55d957d8afbd09b7363f84a6fa59c4344e22, via quic (asked quic; between zones FR and DE: quic, then https; fallbacks [])
+## 2. from DE (the same zone; mv-h2's identity): TCP first
+$ logs tr-fetch-de-1843 'fetch'
+2026/11/10 01:44:44 fetched 33554432 bytes, sha256:e249ef6bb0db89709222d1c9390d55d957d8afbd09b7363f84a6fa59c4344e22, via https (asked https; same zone DE: https, then quic (skipped homa: the peer does not offer it); fallbacks [])
+## 3. from FR again; UDP to the holder's port is dropped in its pod's network namespace before the fetch
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system exec tr-h -c blocker-1843 -- iptables -I INPUT -p udp --dport 7443 -j DROP && kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system exec tr-h -c blocker-1843 -- iptables -L INPUT -n -v | head -4
+Chain INPUT (policy ACCEPT 5635 packets, 9330K bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+    0     0 DROP       17   --  *      *       0.0.0.0/0            0.0.0.0/0            udp dpt:7443
+$ logs tr-fetch-fr2-1843 'fetch'
+2026/11/10 01:45:25 fetch: retried after: quic 10.200.5.68:7443: Get "https://10.200.5.68:7443/physis/v1/objects/dataset.bin": timeout: no recent network activity
+2026/11/10 01:45:25 fetched 33554432 bytes, sha256:e249ef6bb0db89709222d1c9390d55d957d8afbd09b7363f84a6fa59c4344e22, via https (asked https; between zones FR and DE: quic, then https; fallbacks [quic])
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system exec tr-h -c blocker-1843 -- iptables -L INPUT -n -v | head -4
+Chain INPUT (policy ACCEPT 8140 packets, 14M bytes)
+ pkts bytes target     prot opt in     out     source               destination         
+   12 15696 DROP       17   --  *      *       0.0.0.0/0            0.0.0.0/0            udp dpt:7443
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system exec tr-h -c blocker-1843 -- iptables -D INPUT -p udp --dport 7443 -j DROP
+digest of what tr-h holds: sha256:e249ef6bb0db89709222d1c9390d55d957d8afbd09b7363f84a6fa59c4344e22

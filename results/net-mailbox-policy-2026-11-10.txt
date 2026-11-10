@@ -1,0 +1,65 @@
+# mailbox-policy, 2026-11-10T00:56:20Z, image localhost:5001/physis:net-1794270121
+NAME              STATUS   ROLES           AGE   VERSION   INTERNAL-IP     EXTERNAL-IP   OS-IMAGE                    KERNEL-VERSION             CONTAINER-RUNTIME
+kuberoot-0e556e   Ready    <none>          42m   v1.37.1   10.244.16.241   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-7a7463   Ready    <none>          42m   v1.37.1   10.244.17.1     <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-be113c   Ready    control-plane   45m   v1.37.1   10.244.16.240   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-fc6aaf   Ready    <none>          42m   v1.37.1   10.244.16.239   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+cpu-de physis:s5keszixvvtiiirqceyrpltvfrtrlggfqlp2hw37mdj5bc5v35txvpq, cpu-fr physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci, cpu-pl physis:b6p3nhryu3nst2etbrtni6nemmst6jdlojdkgo3z2agp4qh2nhni63q
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig get validatingadmissionpolicies physis-mailbox physis-substrate-owner; kubectl --kubeconfig out/workshop/cluster.kubeconfig get validatingadmissionpolicybindings physis-mailbox physis-substrate-owner
+NAME                     VALIDATIONS   PARAMKIND      AGE
+physis-mailbox           4             v1/ConfigMap   32m
+physis-substrate-owner   1             <unset>        32m
+NAME                     POLICYNAME               PARAMREF                                  AGE
+physis-mailbox           physis-mailbox           physis-system/physis-mailbox-identities   32m
+physis-substrate-owner   physis-substrate-owner   <unset>                                   32m
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system get cm physis-mailbox-identities -o jsonpath='{.data}' | tr ',' '\n' | head -4
+{"2qprnckcmtrnbpoj5di7i7kyguxzdhclwjylhvdm4si7nw2tuka4vli":"system:serviceaccount:physis-system:physis-agent-photonic-de"
+"4awjr7tnhlco77cmpil64njrxlljbjpodhcqbm2eg3ytind6f2uudgy":"system:serviceaccount:physis-system:physis-agent-stochastic-gb"
+"4r7hhk4tgy3lnaed247puxnh3itma3fvp5wt7eyuutjn3umklwhgaaa":"system:serviceaccount:physis-system:physis-agent-neuromorphic-pl"
+"57b3ecnyc5dcwguhbqzvchlhe3aqfr6qa5fagcw5y42eth6smsg4yya":"system:serviceaccount:physis-system:physis-agent-mv-h1"
+## 1. cpu-fr posts a message to cpu-de as itself: admitted
+$ msg m-stand-fr-to-de physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci physis:s5keszixvvtiiirqceyrpltvfrtrlggfqlp2hw37mdj5bc5v35txvpq s5keszixvvtiiirqceyrpltvfrtrlggfqlp2hw37mdj5bc5v35txvpq | as physis-agent-cpu-fr create -f -
+message.physis.kuberoot.dev/m-stand-fr-to-de created
+## 2. cpu-pl posts a message in cpu-fr's name: refused
+$ msg m-stand-forged physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci physis:s5keszixvvtiiirqceyrpltvfrtrlggfqlp2hw37mdj5bc5v35txvpq s5keszixvvtiiirqceyrpltvfrtrlggfqlp2hw37mdj5bc5v35txvpq | as physis-agent-cpu-pl create -f -
+Error from server (Forbidden): error when creating "STDIN": messages.physis.kuberoot.dev "m-stand-forged" is forbidden: ValidatingAdmissionPolicy 'physis-mailbox' with binding 'physis-mailbox' denied request: a message may be sent only from its own identity: system:serviceaccount:physis-system:physis-agent-cpu-pl is not physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci
+## 3. cpu-fr posts to cpu-de with a label naming cpu-pl (so that cpu-pl would list it): refused
+$ msg m-stand-mislabelled physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci physis:s5keszixvvtiiirqceyrpltvfrtrlggfqlp2hw37mdj5bc5v35txvpq b6p3nhryu3nst2etbrtni6nemmst6jdlojdkgo3z2agp4qh2nhni63q | as physis-agent-cpu-fr create -f -
+The messages "m-stand-mislabelled" is invalid: : ValidatingAdmissionPolicy 'physis-mailbox' with binding 'physis-mailbox' denied request: the label physis.kuberoot.dev/to must name spec.to
+## 4. cpu-pl deletes cpu-de's message: refused; relabels it: refused
+$ as physis-agent-cpu-pl -n physis-system delete message m-stand-fr-to-de
+Error from server (Forbidden): messages.physis.kuberoot.dev "m-stand-fr-to-de" is forbidden: ValidatingAdmissionPolicy 'physis-mailbox' with binding 'physis-mailbox' denied request: only the recipient of a message or the sweeper may delete it: system:serviceaccount:physis-system:physis-agent-cpu-pl is not physis:s5keszixvvtiiirqceyrpltvfrtrlggfqlp2hw37mdj5bc5v35txvpq
+$ as physis-agent-cpu-pl -n physis-system label message m-stand-fr-to-de physis.kuberoot.dev/to=b6p3nhryu3nst2etbrtni6nemmst6jdlojdkgo3z2agp4qh2nhni63q --overwrite
+Error from server (Forbidden): messages.physis.kuberoot.dev "m-stand-fr-to-de" is forbidden: User "system:serviceaccount:physis-system:physis-agent-cpu-pl" cannot patch resource "messages" in API group "physis.kuberoot.dev" in the namespace "physis-system"
+## 4b. the same with update: agents hold no update on messages, so RBAC refuses; the policy's no-update rule is for accounts that do
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system get message m-stand-fr-to-de -o json | python3 -c 'import json,sys; m=json.load(sys.stdin); m["metadata"]["labels"]["physis.kuberoot.dev/to"]=sys.argv[1]; print(json.dumps(m))' b6p3nhryu3nst2etbrtni6nemmst6jdlojdkgo3z2agp4qh2nhni63q | as physis-agent-cpu-pl replace -f -
+Error from server (Forbidden): error when replacing "STDIN": messages.physis.kuberoot.dev "m-stand-fr-to-de" is forbidden: User "system:serviceaccount:physis-system:physis-agent-cpu-pl" cannot update resource "messages" in API group "physis.kuberoot.dev" in the namespace "physis-system"
+## 5. the shared account physis-agent, which no identity maps to, cannot post either
+$ msg m-stand-shared physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci physis:s5keszixvvtiiirqceyrpltvfrtrlggfqlp2hw37mdj5bc5v35txvpq s5keszixvvtiiirqceyrpltvfrtrlggfqlp2hw37mdj5bc5v35txvpq | as physis-agent create -f -
+Error from server (Forbidden): error when creating "STDIN": messages.physis.kuberoot.dev "m-stand-shared" is forbidden: ValidatingAdmissionPolicy 'physis-mailbox' with binding 'physis-mailbox' denied request: a message may be sent only from its own identity: system:serviceaccount:physis-system:physis-agent is not physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci
+## 6. cpu-pl writes cpu-fr's Substrate status (to swap its box key): refused
+$ as physis-agent-cpu-pl patch substrate cpu-fr --subresource=status --type merge -p '{"status":{"boxKey":"00"}}'
+Error from server (Forbidden): substrates.physis.kuberoot.dev "cpu-fr" is forbidden: User "system:serviceaccount:physis-system:physis-agent-cpu-pl" cannot patch resource "substrates/status" in API group "physis.kuberoot.dev" at the cluster scope
+## 6b. the same with update, which agents hold for their own Substrate: the policy refuses it
+$ (as physis-agent-cpu-pl) replace substrate relay-b --subresource=status with boxKey 00..00 (attempt 1; relay-b is not running, so its object holds still)
+Error from server (Forbidden): error when replacing "STDIN": substrates.physis.kuberoot.dev "relay-b" is forbidden: ValidatingAdmissionPolicy 'physis-substrate-owner' with binding 'physis-substrate-owner' denied request: ServiceAccount system:serviceaccount:physis-system:physis-agent-cpu-pl may write only its own Substrate, not relay-b
+## 7. RBAC itself: an agent's account reads no nodes, no other Secrets list, no pods
+$ as physis-agent-cpu-pl get nodes
+Error from server (Forbidden): nodes is forbidden: User "system:serviceaccount:physis-system:physis-agent-cpu-pl" cannot list resource "nodes" in API group "" at the cluster scope
+$ as physis-agent-cpu-pl -n physis-system get secrets
+Error from server (Forbidden): secrets is forbidden: User "system:serviceaccount:physis-system:physis-agent-cpu-pl" cannot list resource "secrets" in API group "" in the namespace "physis-system"
+$ as physis-agent-cpu-pl -n physis-system get pods
+Error from server (Forbidden): pods is forbidden: User "system:serviceaccount:physis-system:physis-agent-cpu-pl" cannot list resource "pods" in API group "" in the namespace "physis-system"
+## 8. the recipient cpu-de deletes its message: admitted
+$ as physis-agent-cpu-de -n physis-system delete message m-stand-fr-to-de
+message.physis.kuberoot.dev "m-stand-fr-to-de" deleted from physis-system namespace
+## 9. the sweeper (physis-scheduler) may delete anyone's message
+$ msg m-stand-swept physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci physis:b6p3nhryu3nst2etbrtni6nemmst6jdlojdkgo3z2agp4qh2nhni63q b6p3nhryu3nst2etbrtni6nemmst6jdlojdkgo3z2agp4qh2nhni63q | as physis-agent-cpu-fr create -f -
+message.physis.kuberoot.dev/m-stand-swept created
+$ as physis-scheduler -n physis-system delete message m-stand-swept
+message.physis.kuberoot.dev "m-stand-swept" deleted from physis-system namespace
+## 10. the agents themselves still send and receive under the policy
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs deploy/physis-scheduler | grep -i -E 'mailbox|swept' | tail -3
+2026/11/10 00:37:41 mailbox identities: physis-mailbox-identities updated
+2026/11/10 00:37:47 mailbox identities: physis-mailbox-identities updated
+2026/11/10 00:46:36 mailbox identities: physis-mailbox-identities updated

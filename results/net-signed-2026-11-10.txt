@@ -1,0 +1,124 @@
+# signed, 2026-11-10T01:45:46Z, image localhost:5001/physis:net-1794274442
+NAME              STATUS   ROLES           AGE   VERSION   INTERNAL-IP     EXTERNAL-IP   OS-IMAGE                    KERNEL-VERSION             CONTAINER-RUNTIME
+kuberoot-0e556e   Ready    <none>          92m   v1.37.1   10.244.16.241   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-7a7463   Ready    <none>          92m   v1.37.1   10.244.17.1     <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-be113c   Ready    control-plane   94m   v1.37.1   10.244.16.240   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-fc6aaf   Ready    <none>          92m   v1.37.1   10.244.16.239   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+person key 58dc3a2eac096d117029d10747014b03cc1d0d6e5b520aee2737b5f219d0f965; bot physis:44yqcgsjz2ngmtskbbmke4lhmx5fa77jgpsuwfogqojohhss4nswcsi; stranger physis:ooefkjrmpsjxvttcv2vrhyizubdlfcamxv5zca6zk6oafwk3n5dqj3y
+$ go run ./cmd/physis-submit mandate -key out/workshop/signed/person.key -principal stand-person -namespace net-signed -name stand-person -delegate physis:44yqcgsjz2ngmtskbbmke4lhmx5fa77jgpsuwfogqojohhss4nswcsi=planner-bot -kubeconfig out/workshop/cluster.kubeconfig
+I1109 18:45:54.581138   98047 warnings.go:107] "Warning: unknown field \"status\""
+net-signed/stand-person mandate:sha256:d0583f2ebe2b2751f3e438728488b03ad096ab05bfce1fdf42539e90de875959
+## A. the agent checks for itself: sig-agent (jurisdiction CH, -require-signed) under a scheduler that does not require signatures
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig apply -f out/workshop/signed/unsigned-to-agent-1845.json
+problem.physis.kuberoot.dev/unsigned-to-agent-1845 created
+$ wait_phase net-signed unsigned-to-agent-1845 'Succeeded|Failed|Rejected' 120
+Rejected
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-signed get problem unsigned-to-agent-1845 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(json.dumps({k:s.get(k) for k in ("phase","claimedBy","reasonCodes","message","workload")}, indent=1))'
+{
+ "phase": "Rejected",
+ "claimedBy": "sig-agent",
+ "reasonCodes": [
+  "SignatureMissing"
+ ],
+ "message": "submission: signed submissions are required: spec.submission is missing",
+ "workload": null
+}
+$ logs sig-agent 'unsigned|refus|Signature'
+2026/11/10 01:46:24 net-signed/unsigned-to-agent-1845 refused by sig-agent: submission: signed submissions are required: spec.submission is missing
+$ go run ./cmd/physis-submit sign -key out/workshop/signed/bot.key -f out/workshop/signed/signed-to-agent-1845.json -kubeconfig out/workshop/cluster.kubeconfig
+net-signed/signed-to-agent-1845 workload:sha256:56796ec53b727d3582be7cbf428e7c166d162ca639db67470fd1e1d03e496e2d signed by physis:44yqcgsjz2ngmtskbbmke4lhmx5fa77jgpsuwfogqojohhss4nswcsi
+$ wait_phase net-signed signed-to-agent-1845 'Succeeded|Failed|Rejected' 300
+Succeeded
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-signed get problem signed-to-agent-1845 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(json.dumps({k:s.get(k) for k in ("phase","claimedBy","reasonCodes","message","workload")}, indent=1))'
+{
+ "phase": "Succeeded",
+ "claimedBy": "sig-agent",
+ "reasonCodes": [
+  "JurisdictionNotAllowed"
+ ],
+ "message": null,
+ "workload": {
+  "id": "workload:sha256:56796ec53b727d3582be7cbf428e7c166d162ca639db67470fd1e1d03e496e2d",
+  "mandate": "mandate:sha256:d0583f2ebe2b2751f3e438728488b03ad096ab05bfce1fdf42539e90de875959",
+  "signer": "physis:44yqcgsjz2ngmtskbbmke4lhmx5fa77jgpsuwfogqojohhss4nswcsi"
+ }
+}
+## B. the scheduler with -require-signed
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system get deploy physis-scheduler -o jsonpath='{.spec.template.spec.containers[0].command}{"\n"}'
+["/usr/local/bin/physis-scheduler","-learn","/etc/physis/learn.json","-system-namespace","physis-system","-mailbox-identities","physis-mailbox-identities","-sweep-messages","-require-signed"]
+$ go run ./cmd/physis-submit sign -key out/workshop/signed/bot.key -f out/workshop/signed/signed-1845.json -kubeconfig out/workshop/cluster.kubeconfig
+net-signed/signed-1845 workload:sha256:5f4cf20a13f5738725b177e1c495acf554e126e7ad4d18decf7ffaa7d9e5925f signed by physis:44yqcgsjz2ngmtskbbmke4lhmx5fa77jgpsuwfogqojohhss4nswcsi
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig apply -f out/workshop/signed/unsigned-1845.json
+problem.physis.kuberoot.dev/unsigned-1845 created
+$ go run ./cmd/physis-submit sign -key out/workshop/signed/stranger.key -f out/workshop/signed/stranger-1845.json -kubeconfig out/workshop/cluster.kubeconfig
+net-signed/stranger-1845 workload:sha256:256e28a1826884d3bea3d26d35188e2c640e9c71af2c4852ced9c2351fcd1b34 signed by physis:ooefkjrmpsjxvttcv2vrhyizubdlfcamxv5zca6zk6oafwk3n5dqj3y
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig apply -f out/workshop/signed/tampered-1845.changed.json
+problem.physis.kuberoot.dev/tampered-1845 created
+$ wait_phase net-signed signed-1845 'Succeeded|Failed|Rejected' 300
+Succeeded
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-signed get problem signed-1845 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(json.dumps({k:s.get(k) for k in ("phase","claimedBy","reasonCodes","message","workload")}, indent=1))'
+{
+ "phase": "Succeeded",
+ "claimedBy": "cpu-pl",
+ "reasonCodes": [
+  "JurisdictionNotAllowed",
+  "GridUnavailable"
+ ],
+ "message": null,
+ "workload": {
+  "id": "workload:sha256:5f4cf20a13f5738725b177e1c495acf554e126e7ad4d18decf7ffaa7d9e5925f",
+  "mandate": "mandate:sha256:d0583f2ebe2b2751f3e438728488b03ad096ab05bfce1fdf42539e90de875959",
+  "signer": "physis:44yqcgsjz2ngmtskbbmke4lhmx5fa77jgpsuwfogqojohhss4nswcsi"
+ }
+}
+$ wait_phase net-signed unsigned-1845 'Succeeded|Failed|Rejected' 300
+Rejected
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-signed get problem unsigned-1845 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(json.dumps({k:s.get(k) for k in ("phase","claimedBy","reasonCodes","message","workload")}, indent=1))'
+{
+ "phase": "Rejected",
+ "claimedBy": null,
+ "reasonCodes": [
+  "SignatureMissing"
+ ],
+ "message": "submission: signed submissions are required: spec.submission is missing",
+ "workload": null
+}
+$ wait_phase net-signed stranger-1845 'Succeeded|Failed|Rejected' 300
+Rejected
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-signed get problem stranger-1845 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(json.dumps({k:s.get(k) for k in ("phase","claimedBy","reasonCodes","message","workload")}, indent=1))'
+{
+ "phase": "Rejected",
+ "claimedBy": null,
+ "reasonCodes": [
+  "SignerNotDelegated"
+ ],
+ "message": "submission: the mandate does not delegate to physis:ooefkjrmpsjxvttcv2vrhyizubdlfcamxv5zca6zk6oafwk3n5dqj3y",
+ "workload": null
+}
+$ wait_phase net-signed tampered-1845 'Succeeded|Failed|Rejected' 300
+Rejected
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-signed get problem tampered-1845 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(json.dumps({k:s.get(k) for k in ("phase","claimedBy","reasonCodes","message","workload")}, indent=1))'
+{
+ "phase": "Rejected",
+ "claimedBy": null,
+ "reasonCodes": [
+  "SignatureInvalid"
+ ],
+ "message": "submission: spec.submission: the signature does not verify for physis:44yqcgsjz2ng",
+ "workload": null
+}
+## the receipt of the signed work carries the workload identity, the signer and the mandate
+$ receipt net-signed signed-1845 | python3 -c 'import json,sys; r=json.load(sys.stdin); print(json.dumps({k:r.get(k) for k in ("substrate","workload","submitter","mandateID","submissionSignature","signature")}, indent=1))'
+{
+ "substrate": "cpu-pl",
+ "workload": "workload:sha256:5f4cf20a13f5738725b177e1c495acf554e126e7ad4d18decf7ffaa7d9e5925f",
+ "submitter": "physis:44yqcgsjz2ngmtskbbmke4lhmx5fa77jgpsuwfogqojohhss4nswcsi",
+ "mandateID": "mandate:sha256:d0583f2ebe2b2751f3e438728488b03ad096ab05bfce1fdf42539e90de875959",
+ "submissionSignature": "bXDP+ivzJMQYBPJyXAdwtP9WqJCViq2d9ykaPXkDMvU+wXKHaxty/+7wtKrOoWLuJIRGGK/8WoDaXN8MPMD7BQ==",
+ "signature": "7hr4afp5Un1s1saCvNOMDS6/qEpSrG2q5Ks0NB53XurV1IxUwvQ2juN4wZ3SzM+ATaLATrKQXK05wZRG2eORBA=="
+}
+$ go run ./cmd/physis-submit verify -receipt out/workshop/signed/receipt-signed-1845.json
+net-signed/signed-1845: workload:sha256:5f4cf20a13f5738725b177e1c495acf554e126e7ad4d18decf7ffaa7d9e5925f was asked for by physis:44yqcgsjz2ngmtskbbmke4lhmx5fa77jgpsuwfogqojohhss4nswcsi under mandate:sha256:d0583f2ebe2b2751f3e438728488b03ad096ab05bfce1fdf42539e90de875959: signature verifies
+$ go run ./cmd/physis-submit verify -receipt out/workshop/signed/receipt-forged.json
+physis-submit: net-signed/signed-1845: the signature does not verify
+exit status 1

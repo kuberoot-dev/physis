@@ -1,0 +1,95 @@
+# relay-move, 2026-11-10T01:48:16Z, image localhost:5001/physis:net-1794274442
+NAME              STATUS   ROLES           AGE   VERSION   INTERNAL-IP     EXTERNAL-IP   OS-IMAGE                    KERNEL-VERSION             CONTAINER-RUNTIME
+kuberoot-0e556e   Ready    <none>          94m   v1.37.1   10.244.16.241   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-7a7463   Ready    <none>          94m   v1.37.1   10.244.17.1     <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-be113c   Ready    control-plane   97m   v1.37.1   10.244.16.240   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-fc6aaf   Ready    <none>          94m   v1.37.1   10.244.16.239   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+## holder mv-relay (physis:nkjpkjia4ssknnfxaujmq3fp255fnxyr43z2inshi2p6gzx6wv5j5aa) on kuberoot-7a7463: api-relay only, 64 MiB, sha256:03ad77e91ad152109074e882c8364bd0fa1b830863805b8a06f7c084ebea1cef
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig get substrate mv-relay -o jsonpath='{.status.endpoints}{"\n"}'
+[{"transport":"api-relay"}]
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system get messages --no-headers -o custom-columns=KIND:.spec.kind,FROM:.spec.from,TO:.spec.to | sort | uniq -c | cut -c1-200
+   4 progress   physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci   physis:nkjpkjia4ssknnfxaujmq3fp255fnxyr43z2inshi2p6gzx6wv5j5aa
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system get messages --no-headers -o custom-columns=KIND:.spec.kind,FROM:.spec.from,TO:.spec.to | sort | uniq -c | cut -c1-200
+   4 progress   physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci   physis:nkjpkjia4ssknnfxaujmq3fp255fnxyr43z2inshi2p6gzx6wv5j5aa
+## 01:49:14 the holder's pod is deleted in the middle of the stream
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system get messages --no-headers -o custom-columns=KIND:.spec.kind | sort | uniq -c
+   7 progress
+## 01:49:54 the holder is back
+$ wait_phase net-move relay-1-1848 'Succeeded|Failed|Rejected' 1200
+Succeeded
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-move get problem relay-1-1848 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(json.dumps({k:s.get(k) for k in ("phase","claimedBy","replans","reasonCodes","moveFailures")}, indent=1)); print(json.dumps(s["plan"].get("move"), indent=1)); print(json.dumps(s["plan"].get("return"), indent=1)); r=s.get("result",{}); print({k:r.get(k) for k in ("moveBytes","moveSeconds","resultDigest","returnedTo","returnDelivered")})'
+{
+ "phase": "Succeeded",
+ "claimedBy": "cpu-fr",
+ "replans": null,
+ "reasonCodes": [
+  "ZoneNotAllowed",
+  "JurisdictionNotAllowed"
+ ],
+ "moveFailures": null
+}
+{
+ "bytes": 67108864,
+ "digest": "sha256:03ad77e91ad152109074e882c8364bd0fa1b830863805b8a06f7c084ebea1cef",
+ "from": "physis:nkjpkjia4ssknnfxaujmq3fp255fnxyr43z2inshi2p6gzx6wv5j5aa",
+ "fromSubstrate": "mv-relay",
+ "joules": 320.10928128,
+ "link": "de-fr",
+ "modelSeconds": 0.0636870912,
+ "seconds": 26.737206150611556,
+ "start": "2026-11-10T01:48:50.530524207Z",
+ "to": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+ "toSubstrate": "cpu-fr"
+}
+{
+ "bytes": 20,
+ "digest": "",
+ "from": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+ "fromSubstrate": "cpu-fr",
+ "joules": 9.54e-05,
+ "link": "de-fr",
+ "modelSeconds": 0.010000016,
+ "seconds": 4.198221087877443,
+ "start": "2026-11-10T01:49:17.00128Z",
+ "to": "physis:nkjpkjia4ssknnfxaujmq3fp255fnxyr43z2inshi2p6gzx6wv5j5aa",
+ "toSubstrate": "mv-relay"
+}
+{'moveBytes': 67108864, 'moveSeconds': 96.57408957, 'resultDigest': 'sha256:69f59c273b6e669ac32a6dd5e1b2cb63333d8b004f9696447aee2d422ce63763', 'returnedTo': 'physis:nkjpkjia4ssknnfxaujmq3fp255fnxyr43z2inshi2p6gzx6wv5j5aa', 'returnDelivered': True}
+$ receipt net-move relay-1-1848 | python3 -c 'import json,sys; r=json.load(sys.stdin); print(json.dumps({k:r.get(k) for k in ("substrate","dataDigest","move","return")}, indent=1))'
+{
+ "substrate": "cpu-fr",
+ "dataDigest": "sha256:03ad77e91ad152109074e882c8364bd0fa1b830863805b8a06f7c084ebea1cef",
+ "move": {
+  "bytes": 67108864,
+  "digest": "sha256:03ad77e91ad152109074e882c8364bd0fa1b830863805b8a06f7c084ebea1cef",
+  "from": "physis:nkjpkjia4ssknnfxaujmq3fp255fnxyr43z2inshi2p6gzx6wv5j5aa",
+  "link": "de-fr",
+  "retries": 1,
+  "seconds": 96.57408957,
+  "started": "2026-11-10T01:48:50.825084648Z",
+  "to": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+  "via": "api-relay"
+ },
+ "return": {
+  "bytes": 2,
+  "digest": "sha256:69f59c273b6e669ac32a6dd5e1b2cb63333d8b004f9696447aee2d422ce63763",
+  "from": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+  "link": "de-fr",
+  "seconds": 0.749912709,
+  "started": "2026-11-10T01:50:34.624581518Z",
+  "to": "physis:nkjpkjia4ssknnfxaujmq3fp255fnxyr43z2inshi2p6gzx6wv5j5aa",
+  "via": "api-relay"
+ }
+}
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs deploy/agent-cpu-fr | grep -E 'relay-1-1848|stream' | cut -c1-260
+Defaulted container "agent" out of: agent, data (init)
+2026/11/10 01:50:27 net-move/relay-1-1848: moved 67108864 bytes of sha256:03ad77e91ad152109074e882c8364bd0fa1b830863805b8a06f7c084ebea1cef from physis:nkjpkjia4ssk in 96.6s via api-relay (256 of 256 chunks, 0 resumed, after 0 failed holders)
+2026/11/10 01:50:35 net-move/relay-1-1848: moved the result (2 bytes, sha256:69f59c273b6e669ac32a6dd5e1b2cb63333d8b004f9696447aee2d422ce63763) back to physis:nkjpkjia4ssk, acknowledged: true
+2026/11/10 01:50:35 net-move/relay-1-1848 done: exact-fp/fp64 quality 1.0000, device 6.3e-05s 0.000381J, host CPU 6.3e-05s
+$ logs mv-relay 'relay|stream'
+2026/11/10 01:50:35 relay: received the stream sha256:69f59c273b6e669ac32a6dd5e1b2cb63333d8b004f9696447aee2d422ce63763 (2 bytes, sha256:69f59c273b6e669ac32a6dd5e1b2cb63333d8b004f9696447aee2d422ce63763) from physis:zj6eacbcvb5p (substrate cpu-fr)
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system get messages --no-headers 2>&1 | wc -l
+       8
+## 01:57:33 after the progress reports' 5-minute lifetime (the last was posted 01:50:26) and the sweeper
+$ kubectl -n physis-system get messages --no-headers | wc -l
+       0

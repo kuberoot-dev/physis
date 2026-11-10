@@ -1,0 +1,5 @@
+spiffe: {enabled: true}
+mailboxPolicy: {enabled: true}
+agentArgs: [-listen, ":7443", -relay, -prekeys, -transports, "quic,mptcp", -locatable,
+  -svid-ca, "physis-ca.physis-system:7450", -svid-ca-id, "physis:n5towz536qczh53oso7uwgjkspsp27sqwz47sfufx7cjlchpiq5rxua", -svid-dir, /state/svid,
+  -workload-api, /state/workload.sock, -listen-svid, ":7444"]

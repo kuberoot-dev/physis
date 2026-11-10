@@ -1,0 +1,49 @@
+# svid, 2026-11-10T01:39:26Z, image localhost:5001/physis:net-1794274442
+NAME              STATUS   ROLES           AGE   VERSION   INTERNAL-IP     EXTERNAL-IP   OS-IMAGE                    KERNEL-VERSION             CONTAINER-RUNTIME
+kuberoot-0e556e   Ready    <none>          85m   v1.37.1   10.244.16.241   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-7a7463   Ready    <none>          85m   v1.37.1   10.244.17.1     <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-be113c   Ready    control-plane   88m   v1.37.1   10.244.16.240   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-fc6aaf   Ready    <none>          85m   v1.37.1   10.244.16.239   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system get cm physis-trust-bundle -o jsonpath='trust domain {.data.trust-domain}, issuer {.data.issuer-identity} at {.data.issuer-endpoint}{"\n"}'
+trust domain physis.local, issuer physis:n5towz536qczh53oso7uwgjkspsp27sqwz47sfufx7cjlchpiq5rxua at physis-ca.physis-system:7450
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system get cm physis-trust-bundle -o jsonpath='{.data.bundle\.pem}' | head -3
+-----BEGIN CERTIFICATE-----
+MIIB2zCCAYCgAwIBAgIQILH4NFXOjOX6cUYTP1Cg1DAKBggqhkjOPQQDAjA8MQ8w
+DQYDVQQKEwZwaHlzaXMxKTAnBgNVBAMTIHBoeXNpcyB0cnVzdCBkb21haW4gcGh5
+svid-a physis:l67vaggjt4oj2nfs6dlzv2btxsjvfqbkdpbp4ighrknlttte43yzhiy on kuberoot-be113c; svid-b physis:pk3ygqswag5amvxmwiayobzxthvcv2sgqobel3ae2mijxcwggikka5i on kuberoot-fc6aaf at 10.200.1.53; svid-b holds sha256:508ef994690d54ef7c75a18b4a1b14e05358dd3ab5e28aecafd0f4fe4880d82e
+$ logs svid-a 'svid|SPIFFE|Workload'
+2026/11/10 01:39:48 SPIFFE Workload API on /state/workload.sock
+2026/11/10 01:39:48 identity endpoint with SPIFFE mutual TLS on [::]:7444
+2026/11/10 01:39:48 svid: substrate: svid: not entitled: svid: not entitled: spiffe://physis.local/substrate/l67vaggjt4oj2nfs6dlzv2btxsjvfqbkdpbp4ighrknlttte43yzhiy for physis:l67vaggjt4oj: identity: not held by any substrate: physis:l67vaggjt4oj (retrying in 
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs deploy/physis-ca | grep -E 'l67vaggjt4oj2nfs6dlzv2btxsjvfqbkdpbp4ighrknlttte43yzhiy|pk3ygqswag5amvxmwiayobzxthvcv2sgqobel3ae2mijxcwggikka5i' | cut -c1-220
+2026/11/10 01:39:48 svid: refused physis:l67vaggjt4oj: svid: not entitled: spiffe://physis.local/substrate/l67vaggjt4oj2nfs6dlzv2btxsjvfqbkdpbp4ighrknlttte43yzhiy for physis:l67vaggjt4oj: identity: not held by any substr
+2026/11/10 01:39:49 svid: issued spiffe://physis.local/substrate/l67vaggjt4oj2nfs6dlzv2btxsjvfqbkdpbp4ighrknlttte43yzhiy to physis:l67vaggjt4oj until 2026-11-10T02:39:49Z
+2026/11/10 01:39:52 svid: refused physis:pk3ygqswag5a: svid: not entitled: spiffe://physis.local/substrate/pk3ygqswag5amvxmwiayobzxthvcv2sgqobel3ae2mijxcwggikka5i for physis:pk3ygqswag5a: identity: not held by any substr
+2026/11/10 01:39:53 svid: issued spiffe://physis.local/substrate/pk3ygqswag5amvxmwiayobzxthvcv2sgqobel3ae2mijxcwggikka5i to physis:pk3ygqswag5a until 2026-11-10T02:39:53Z
+## 1. the Workload API of svid-a, read by go-spiffe's client as the agent's user
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs svid-probe-1-1839
+svid spiffe://physis.local/substrate/l67vaggjt4oj2nfs6dlzv2btxsjvfqbkdpbp4ighrknlttte43yzhiy serial 6909cbf2520008758e57e077406d85be notBefore 2026-11-10T01:39:19Z notAfter 2026-11-10T02:39:49Z issuer "CN=physis trust domain physis.local,O=physis" chain 1
+bundle physis.local authorities 1
+## 2. another user on the node cannot open the socket (0600)
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs svid-probe-2-1839
+2026/11/10 01:40:25 FetchX509SVIDs: rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial unix /state/workload.sock: connect: permission denied"
+## 3. as svid-a's SVID, a mesh client fetches svid-b's object from its SPIFFE listener (tlsconfig.MTLSClientConfig)
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs svid-probe-3-1839
+svid spiffe://physis.local/substrate/l67vaggjt4oj2nfs6dlzv2btxsjvfqbkdpbp4ighrknlttte43yzhiy serial 6909cbf2520008758e57e077406d85be notBefore 2026-11-10T01:39:19Z notAfter 2026-11-10T02:39:49Z issuer "CN=physis trust domain physis.local,O=physis" chain 1
+bundle physis.local authorities 1
+fetch dataset.bin from spiffe://physis.local/substrate/pk3ygqswag5amvxmwiayobzxthvcv2sgqobel3ae2mijxcwggikka5i as spiffe://physis.local/substrate/l67vaggjt4oj2nfs6dlzv2btxsjvfqbkdpbp4ighrknlttte43yzhiy: 200 OK, 4194304 bytes, sha256:508ef994690d54ef7c75a18b4a1b14e05358dd3ab5e28aecafd0f4fe4880d82e
+## 4. the same client expecting another server identity refuses svid-b
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs svid-probe-4-1839
+svid spiffe://physis.local/substrate/l67vaggjt4oj2nfs6dlzv2btxsjvfqbkdpbp4ighrknlttte43yzhiy serial 6909cbf2520008758e57e077406d85be notBefore 2026-11-10T01:39:19Z notAfter 2026-11-10T02:39:49Z issuer "CN=physis trust domain physis.local,O=physis" chain 1
+bundle physis.local authorities 1
+fetch dataset.bin from spiffe://physis.local/substrate/l67vaggjt4oj2nfs6dlzv2btxsjvfqbkdpbp4ighrknlttte43yzhiy as spiffe://physis.local/substrate/l67vaggjt4oj2nfs6dlzv2btxsjvfqbkdpbp4ighrknlttte43yzhiy: Get "https://10.200.1.53:7444/physis/v1/objects/dataset.bin": unexpected ID "spiffe://physis.local/substrate/pk3ygqswag5amvxmwiayobzxthvcv2sgqobel3ae2mijxcwggikka5i"
+## 5. the files for spiffe-helper consumers
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs svid-ls-1839
+srw-------    1 65532    65532            0 Nov 10 01:39 /state/workload.sock
+
+/state/svid:
+total 12
+-rw-r--r--    1 65532    65532          778 Nov 10 01:39 svid.pem
+-rw-r--r--    1 65532    65532          704 Nov 10 01:39 svid_bundle.pem
+-rw-------    1 65532    65532          241 Nov 10 01:39 svid_key.pem
+-----BEGIN CERTIFICATE-----

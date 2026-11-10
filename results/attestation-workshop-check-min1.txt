@@ -1,0 +1,77 @@
+# the same measurements judged with one anchor allowed (-min-anchors 1): the fleet's agents, whose pod addresses only the anchor on ws4 reaches, declare DE/FR/PL/GB and run in Helsinki; 2026-11-10T01:41:10Z
+3 anchors declared and verified
+adiabatic-fr         FR   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=64 km
+    every point the measurements allow is outside FR
+analog-imc-fr        FR   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=40 km
+    every point the measurements allow is outside FR
+cgra-pl              PL   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=62 km
+    every point the measurements allow is outside PL
+cpu-de               DE   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=56 km
+    every point the measurements allow is outside DE
+cpu-fr               FR   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=57 km
+    every point the measurements allow is outside FR
+cpu-gb               GB   UK   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=41 km
+    every point the measurements allow is outside GB
+cpu-pl               PL   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=62 km
+    every point the measurements allow is outside PL
+dataflow-pl          PL   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=41 km
+    every point the measurements allow is outside PL
+hdc-fr               FR   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=57 km
+    every point the measurements allow is outside FR
+ising-digital-pl     PL   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=77 km
+    every point the measurements allow is outside PL
+loc-de-claim         DE   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws2 a-ws3 a-ws4]
+    disc 60.290,24.990 r=86 km
+    disc 60.290,24.990 r=99 km
+    disc 60.290,24.990 r=72 km
+    every point the measurements allow is outside DE
+loc-ee-claim         EE   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws2 a-ws3 a-ws4]
+    disc 60.290,24.990 r=99 km
+    disc 60.290,24.990 r=110 km
+    disc 60.290,24.990 r=74 km
+    every point the measurements allow is outside EE
+loc-fi-honest        FI   EU   Inconclusive  confidence 0.00 margin    0 km anchors [a-ws2 a-ws3 a-ws4]
+    disc 60.290,24.990 r=99 km
+    disc 60.290,24.990 r=105 km
+    disc 60.290,24.990 r=64 km
+    the measurements allow points outside FI
+neuromorphic-pl      PL   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=78 km
+    every point the measurements allow is outside PL
+optical-ising-gb     GB   UK   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=74 km
+    every point the measurements allow is outside GB
+organoid-fr          FR   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=65 km
+    every point the measurements allow is outside FR
+pbit-gb              GB   UK   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=40 km
+    every point the measurements allow is outside GB
+photonic-de          DE   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=72 km
+    every point the measurements allow is outside DE
+pim-dram-fr          FR   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=61 km
+    every point the measurements allow is outside FR
+qpu-de               DE   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=67 km
+    every point the measurements allow is outside DE
+sfq-de               DE   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=71 km
+    every point the measurements allow is outside DE
+stochastic-gb        GB   UK   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=41 km
+    every point the measurements allow is outside GB
+systolic-de          DE   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws4]
+    disc 60.290,24.990 r=74 km
+    every point the measurements allow is outside DE

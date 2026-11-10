@@ -1,0 +1,103 @@
+# move, 2026-11-10T00:42:16Z, image localhost:5001/physis:net-1794270121
+NAME              STATUS   ROLES           AGE   VERSION   INTERNAL-IP     EXTERNAL-IP   OS-IMAGE                    KERNEL-VERSION             CONTAINER-RUNTIME
+kuberoot-0e556e   Ready    <none>          28m   v1.37.1   10.244.16.241   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-7a7463   Ready    <none>          28m   v1.37.1   10.244.17.1     <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-be113c   Ready    control-plane   31m   v1.37.1   10.244.16.240   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-fc6aaf   Ready    <none>          28m   v1.37.1   10.244.16.239   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+## run 1: holder mv-h1 (physis:57b3ecnyc5dcwguhbqzvchlhe3aqfr6qa5fagcw5y42eth6smsg4yya) on kuberoot-7a7463, 256 MiB, sha256:0504761fda8f8e33827ef4b8ecb2013668cae04dc1443946d00f9ab0996a6c62
+$ wait_phase net-move big-1-1742 'Succeeded|Failed|Rejected' 600
+Succeeded
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-move get problem big-1-1742 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(json.dumps({k:s.get(k) for k in ("phase","claimedBy","replans","reasonCodes","moveFailures")}, indent=1)); print(json.dumps(s["plan"].get("move"), indent=1)); r=s.get("result",{}); print({k:r.get(k) for k in ("moveBytes","moveSeconds","quality","receipt")})'
+{
+ "phase": "Succeeded",
+ "claimedBy": "cpu-fr",
+ "replans": null,
+ "reasonCodes": [
+  "ZoneNotAllowed"
+ ],
+ "moveFailures": null
+}
+{
+ "bytes": 268435456,
+ "digest": "sha256:0504761fda8f8e33827ef4b8ecb2013668cae04dc1443946d00f9ab0996a6c62",
+ "from": "physis:57b3ecnyc5dcwguhbqzvchlhe3aqfr6qa5fagcw5y42eth6smsg4yya",
+ "fromSubstrate": "mv-h1",
+ "joules": 1280.43712512,
+ "link": "de-fr",
+ "modelSeconds": 0.22474836480000002,
+ "seconds": 0.22474836480000002,
+ "start": "2026-11-10T00:42:47.087501457Z",
+ "to": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+ "toSubstrate": "cpu-fr"
+}
+{'moveBytes': 268435456, 'moveSeconds': 55.447905219, 'quality': 1, 'receipt': 'big-1-1742-cpu-fr-1'}
+$ receipt net-move big-1-1742 | python3 -c 'import json,sys; r=json.load(sys.stdin); print(json.dumps({k:r.get(k) for k in ("substrate","dataDigest","move")}, indent=1))'
+{
+ "substrate": "cpu-fr",
+ "dataDigest": "sha256:0504761fda8f8e33827ef4b8ecb2013668cae04dc1443946d00f9ab0996a6c62",
+ "move": {
+  "bytes": 268435456,
+  "digest": "sha256:0504761fda8f8e33827ef4b8ecb2013668cae04dc1443946d00f9ab0996a6c62",
+  "from": "physis:57b3ecnyc5dcwguhbqzvchlhe3aqfr6qa5fagcw5y42eth6smsg4yya",
+  "link": "de-fr",
+  "seconds": 55.447905219,
+  "started": "2026-11-10T00:42:47.755558606Z",
+  "to": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+  "via": "quic"
+ }
+}
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs deploy/agent-cpu-fr | grep -E 'big-1-1742' | cut -c1-260
+Defaulted container "agent" out of: agent, data (init)
+2026/11/10 00:43:43 net-move/big-1-1742: moved 268435456 bytes of sha256:0504761fda8f8e33827ef4b8ecb2013668cae04dc1443946d00f9ab0996a6c62 from physis:57b3ecnyc5dc in 55.4s via quic (1024 of 1024 chunks, 0 resumed, after 0 failed holders)
+2026/11/10 00:43:50 net-move/big-1-1742 done: exact-fp/fp64 quality 1.0000, device 6.2e-05s 0.000375J, host CPU 6.2e-05s
+## run 2: holder mv-h2 (physis:zzcvg45ergpciwka4n5tn4wxqb3dixazxosya4jp23m6xjsmqhl4dyy) on kuberoot-7a7463, 256 MiB, sha256:3f254f40759741d2943f4107b5482ae44d7cad24a89061a829821c2321eec613
+## 00:44:07 the holder's pod is deleted in the middle of the move
+## 00:44:37 the holder is back, same key, same chunks on its node
+$ wait_phase net-move big-2-1742 'Succeeded|Failed|Rejected' 600
+Succeeded
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-move get problem big-2-1742 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(json.dumps({k:s.get(k) for k in ("phase","claimedBy","replans","reasonCodes","moveFailures")}, indent=1)); print(json.dumps(s["plan"].get("move"), indent=1)); r=s.get("result",{}); print({k:r.get(k) for k in ("moveBytes","moveSeconds","quality","receipt")})'
+{
+ "phase": "Succeeded",
+ "claimedBy": "cpu-fr",
+ "replans": null,
+ "reasonCodes": [
+  "ZoneNotAllowed"
+ ],
+ "moveFailures": null
+}
+{
+ "bytes": 268435456,
+ "digest": "sha256:3f254f40759741d2943f4107b5482ae44d7cad24a89061a829821c2321eec613",
+ "from": "physis:zzcvg45ergpciwka4n5tn4wxqb3dixazxosya4jp23m6xjsmqhl4dyy",
+ "fromSubstrate": "mv-h2",
+ "joules": 1280.43712512,
+ "link": "de-fr",
+ "modelSeconds": 0.22474836480000002,
+ "seconds": 55.447905219,
+ "start": "2026-11-10T00:44:03.811378371Z",
+ "to": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+ "toSubstrate": "cpu-fr"
+}
+{'moveBytes': 268435456, 'moveSeconds': 105.715962287, 'quality': 1, 'receipt': 'big-2-1742-cpu-fr-2'}
+$ receipt net-move big-2-1742 | python3 -c 'import json,sys; r=json.load(sys.stdin); print(json.dumps({k:r.get(k) for k in ("substrate","dataDigest","move")}, indent=1))'
+{
+ "substrate": "cpu-fr",
+ "dataDigest": "sha256:3f254f40759741d2943f4107b5482ae44d7cad24a89061a829821c2321eec613",
+ "move": {
+  "bytes": 268435456,
+  "digest": "sha256:3f254f40759741d2943f4107b5482ae44d7cad24a89061a829821c2321eec613",
+  "from": "physis:zzcvg45ergpciwka4n5tn4wxqb3dixazxosya4jp23m6xjsmqhl4dyy",
+  "link": "de-fr",
+  "retries": 1,
+  "seconds": 105.715962287,
+  "started": "2026-11-10T00:44:04.137646416Z",
+  "to": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+  "via": "https"
+ }
+}
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs deploy/agent-cpu-fr | grep -E 'big-2-1742' | cut -c1-260
+Defaulted container "agent" out of: agent, data (init)
+2026/11/10 00:45:49 net-move/big-2-1742: moved 268435456 bytes of sha256:3f254f40759741d2943f4107b5482ae44d7cad24a89061a829821c2321eec613 from physis:zzcvg45ergpc in 106s via https (1024 of 1024 chunks, 0 resumed, after 0 failed holders)
+2026/11/10 00:45:49 net-move/big-2-1742 done: exact-fp/fp64 quality 1.0000, device 7.6e-05s 0.000459J, host CPU 7.6e-05s
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig get substrate cpu-fr -o jsonpath='{.status.holds}{"\n"}'
+["sha256:3f254f40759741d2943f4107b5482ae44d7cad24a89061a829821c2321eec613","sha256:0504761fda8f8e33827ef4b8ecb2013668cae04dc1443946d00f9ab0996a6c62"]

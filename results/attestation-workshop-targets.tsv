@@ -1,0 +1,4 @@
+# name node zone jurisdiction: all three run on kuberoot VMs on ws4, host network
+fi-honest kuberoot-0e556e FI EU
+ee-claim kuberoot-fc6aaf EE EU
+de-claim kuberoot-7a7463 DE EU
