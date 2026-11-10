@@ -380,6 +380,13 @@ func TestStreamResumesAfterHolderRestart(t *testing.T) {
 		t.Fatal("resumed object differs")
 	}
 	t.Logf("resumed after: %v", mv.Failures)
+	// The reports posted to the holder while it was away belong to a
+	// stream nobody remembers; they must not wait for the stream's expiry.
+	mb.Now = func() time.Time { return time.Now().Add(ProgressTTL + 2*time.Second) }
+	mb.Sweep()
+	if n := mb.Len(); n != 0 {
+		t.Fatalf("%d messages left %v after the progress reports expired", n, ProgressTTL)
+	}
 }
 
 // A pushed stream (SendBundle of an object over the bundle limit) waits

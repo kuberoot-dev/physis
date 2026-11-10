@@ -38,6 +38,10 @@ import (
 // that need not be there (ReceiveStreams); SendBundle does this by itself
 // for objects over the bundle limit.
 
+// ProgressTTL is the lifetime of a progress report that is not the last
+// one of its stream (see incoming.progress).
+var ProgressTTL = 5 * time.Minute
+
 // StreamLimits bound the streams of a server; zero values take the
 // defaults.
 type StreamLimits struct {
@@ -614,13 +618,27 @@ func (in *incoming) next(from int) int {
 }
 
 // progress tells the sender how far the receiver is.
+//
+// A progress report that only says how far the receiver is expires after
+// ProgressTTL, not with the stream: a live sender reads it within seconds,
+// and the reports a receiver keeps posting to a sender that went away (one
+// that comes back has forgotten the stream, and is asked again under
+// another nonce) would otherwise wait in the mailbox, unread by anyone,
+// until the whole stream expired. The final report, done or refused, keeps
+// the stream's expiry.
 func (in *incoming) progress(ctx context.Context, b *body) error {
 	if in.m != nil {
 		b.Digest = in.m.Digest
 	} else if in.head != nil {
 		b.Digest = in.head.Digest
 	}
-	msg, err := newMessage(in.priv(), KindProgress, in.from, in.nonce, in.expires, b)
+	exp := in.expires
+	if !b.Done && b.Error == "" {
+		if t := time.Now().Add(ProgressTTL); t.Before(exp) {
+			exp = t
+		}
+	}
+	msg, err := newMessage(in.priv(), KindProgress, in.from, in.nonce, exp, b)
 	if err != nil {
 		return err
 	}
