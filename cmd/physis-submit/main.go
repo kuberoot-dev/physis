@@ -14,6 +14,10 @@
 //	    that the signature is over the mandate as stored, and creates it;
 //	    without -kubeconfig the mandate is read from -mandate-file and the
 //	    signed problem is printed.
+//	physis-submit verify -receipt receipt.json
+//	    checks offline that the receipt's submission signature is the
+//	    submitter's over the receipt's workload identity (a Receipt object
+//	    or its spec, JSON).
 package main
 
 import (
@@ -36,6 +40,7 @@ import (
 	"github.com/kuberoot-dev/physis/pkg/identity"
 	"github.com/kuberoot-dev/physis/pkg/kube"
 	"github.com/kuberoot-dev/physis/pkg/mandate"
+	"github.com/kuberoot-dev/physis/pkg/receipt"
 	"github.com/kuberoot-dev/physis/pkg/submit"
 )
 
@@ -51,6 +56,8 @@ func main() {
 		err = makeMandate(os.Args[2:])
 	case "sign":
 		err = sign(os.Args[2:])
+	case "verify":
+		err = verify(os.Args[2:])
 	default:
 		usage()
 	}
@@ -61,7 +68,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: physis-submit keygen|mandate|sign [flags] (see -h of each)")
+	fmt.Fprintln(os.Stderr, "usage: physis-submit keygen|mandate|sign|verify [flags] (see -h of each)")
 	os.Exit(2)
 }
 
@@ -228,5 +235,32 @@ func sign(args []string) error {
 		return err
 	}
 	fmt.Println(p.Meta.Namespace+"/"+p.Meta.Name, w, "signed by", p.Spec.Submission.Signer)
+	return nil
+}
+
+func verify(args []string) error {
+	fs := flag.NewFlagSet("verify", flag.ExitOnError)
+	file := fs.String("receipt", "", "the receipt, JSON: a Receipt object or its spec")
+	fs.Parse(args)
+	b, err := os.ReadFile(*file)
+	if err != nil {
+		return err
+	}
+	var obj struct {
+		Spec *receipt.Receipt `json:"spec"`
+	}
+	r := &receipt.Receipt{}
+	if json.Unmarshal(b, &obj) == nil && obj.Spec != nil {
+		r = obj.Spec
+	} else if err := json.Unmarshal(b, r); err != nil {
+		return err
+	}
+	if r.Workload == "" {
+		return errors.New("the receipt records no signed submission")
+	}
+	if err := submit.VerifySignature(r.Workload, r.Submitter, r.SubmissionSignature); err != nil {
+		return fmt.Errorf("%s: %w", r.Problem, err)
+	}
+	fmt.Printf("%s: %s was asked for by %s under %s: signature verifies\n", r.Problem, r.Workload, r.Submitter, r.MandateID)
 	return nil
 }
