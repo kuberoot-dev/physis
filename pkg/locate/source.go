@@ -220,7 +220,15 @@ type Anchoring struct {
 	Key    ed25519.PrivateKey
 	// Probes per measurement (default 5); the fastest counts.
 	Probes int
-	Logf   func(format string, args ...any)
+	// Timeout bounds the measurement of one substrate (default 10 s), so
+	// that an endpoint this anchor cannot reach does not hold up the
+	// round; StaleAfter leaves out substrates silent for longer (default
+	// 2 min); Parallel substrates are measured at once (default 8).
+	// Measuring several at once can only add delay to a round trip, which
+	// makes a disc larger, never smaller.
+	Timeout, StaleAfter time.Duration
+	Parallel            int
+	Logf                func(format string, args ...any)
 }
 
 func (a *Anchoring) logf(format string, args ...any) {
@@ -229,10 +237,10 @@ func (a *Anchoring) logf(format string, args ...any) {
 	}
 }
 
-// Round measures every other substrate that publishes a direct endpoint
-// and records the measurements; it returns how many it recorded. A
-// substrate that cannot be measured (no endpoint, does not answer
-// challenges, answers wrongly) is logged and skipped.
+// Round measures every other live substrate that publishes a direct
+// endpoint and records the measurements; it returns how many it recorded.
+// A substrate that cannot be measured (no endpoint, does not answer
+// challenges in Timeout, answers wrongly) is logged and skipped.
 func (a *Anchoring) Round(ctx context.Context) (int, error) {
 	subs, err := a.Source.C.ListSubstrates(ctx)
 	if err != nil {
@@ -250,45 +258,80 @@ func (a *Anchoring) Round(ctx context.Context) (int, error) {
 	if !declared {
 		a.logf("locate: this identity %s is not a declared anchor; its measurements count for nobody", me.Short())
 	}
-	n := 0
+	timeout, stale, parallel := a.Timeout, a.StaleAfter, a.Parallel
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	if stale <= 0 {
+		stale = 2 * time.Minute
+	}
+	if parallel <= 0 {
+		parallel = 8
+	}
+	now := a.Source.now()
+	var (
+		mu  sync.Mutex
+		wg  sync.WaitGroup
+		n   int
+		sem = make(chan struct{}, parallel)
+	)
 	for _, sub := range subs {
 		rec, ok := identity.RecordOf(sub.Meta.Name, sub.Spec, sub.Status)
-		if !ok || rec.ID == me {
+		if !ok || rec.ID == me || now.Sub(sub.Status.Heartbeat) > stale {
 			continue
 		}
 		if _, direct := rec.Endpoint(v1.TransportHTTPS); !direct {
 			continue
 		}
-		p, err := a.Client.Locate(ctx, rec.ID, max(a.Probes, 1))
-		if err != nil {
-			a.logf("locate: %s: %v", sub.Meta.Name, err)
-			continue
-		}
-		m := FromProbe(a.Key, p)
-		maxAge := a.Source.Policy.withDefaults().MaxAge
-		_, err = a.Source.C.ModifyAttestation(ctx, sub.Meta.Name, func(att *kube.Attestation) {
-			if att.Spec.Identity != rec.ID.String() {
-				att.Spec.Measurements = nil // a new key is measured anew
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(sub *kube.Substrate, rec identity.Record) {
+			defer func() { <-sem; wg.Done() }()
+			if a.measure(ctx, sub, rec, anchors, timeout) {
+				mu.Lock()
+				n++
+				mu.Unlock()
 			}
-			att.Spec.Substrate, att.Spec.Identity = sub.Meta.Name, rec.ID.String()
-			keep := []v1.MeasurementRecord{ToRecord(m)}
-			for _, r := range att.Spec.Measurements {
-				if r.Anchor != me.String() && a.Source.now().Sub(r.At) < 2*maxAge {
-					keep = append(keep, r)
-				}
-			}
-			att.Spec.Measurements = keep
-			v := a.Source.Judge(rec.ID, rec.Zone, att, anchors)
-			att.Status = v1.AttestationStatus{Status: v.Status, Zone: v.Zone, Jurisdiction: v.Jurisdiction, Anchors: v.Anchors,
-				Confidence: v.Confidence, MarginKm: v.MarginKm, AttestedAt: v.AttestedAt, Expires: v.Expires, Reasons: v.Reasons,
-				CheckedBy: me.String(), CheckedAt: a.Source.now().UTC()}
-		})
-		if err != nil {
-			a.logf("locate: recording %s: %v", sub.Meta.Name, err)
-			continue
-		}
-		a.logf("locate: %s answered in %v (within %.0f km)", sub.Meta.Name, p.RTT, MaxDistanceKm(float64(p.RTT)/float64(time.Millisecond)))
-		n++
+		}(sub, rec)
 	}
+	wg.Wait()
 	return n, nil
+}
+
+// measure probes one substrate within timeout and records the measurement
+// in its Attestation.
+func (a *Anchoring) measure(ctx context.Context, sub *kube.Substrate, rec identity.Record, anchors []*Anchor, timeout time.Duration) bool {
+	me := identity.Of(a.Key)
+	pctx, cancel := context.WithTimeout(ctx, timeout)
+	p, err := a.Client.Locate(pctx, rec.ID, max(a.Probes, 1))
+	cancel()
+	if err != nil {
+		a.logf("locate: %s: %v", sub.Meta.Name, err)
+		return false
+	}
+	m := FromProbe(a.Key, p)
+	maxAge := a.Source.Policy.withDefaults().MaxAge
+	_, err = a.Source.C.ModifyAttestation(ctx, sub.Meta.Name, func(att *kube.Attestation) {
+		if att.Spec.Identity != rec.ID.String() {
+			att.Spec.Measurements = nil // a new key is measured anew
+		}
+		att.Spec.Substrate, att.Spec.Identity = sub.Meta.Name, rec.ID.String()
+		keep := []v1.MeasurementRecord{ToRecord(m)}
+		for _, r := range att.Spec.Measurements {
+			if r.Anchor != me.String() && a.Source.now().Sub(r.At) < 2*maxAge {
+				keep = append(keep, r)
+			}
+		}
+		att.Spec.Measurements = keep
+		v := a.Source.Judge(rec.ID, rec.Zone, att, anchors)
+		att.Status = v1.AttestationStatus{Status: v.Status, Zone: v.Zone, Jurisdiction: v.Jurisdiction, Anchors: v.Anchors,
+			Confidence: v.Confidence, MarginKm: v.MarginKm, AttestedAt: v.AttestedAt, Expires: v.Expires, Reasons: v.Reasons,
+			CheckedBy: me.String(), CheckedAt: a.Source.now().UTC()}
+	})
+	if err != nil {
+		a.logf("locate: recording %s: %v", sub.Meta.Name, err)
+		return false
+	}
+	a.logf("locate: %s answered in %v (within %.0f km)", sub.Meta.Name, p.RTT, MaxDistanceKm(float64(p.RTT)/float64(time.Millisecond)))
+	return true
 }

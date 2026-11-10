@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -127,5 +128,57 @@ func TestAttestationEndToEnd(t *testing.T) {
 	rec, _ := res.Resolve(ctx, identity.Of(honest))
 	if v, _ := src.Verdict(ctx, rec); v.Status != locate.Insufficient {
 		t.Fatalf("tampered: %+v", v)
+	}
+}
+
+// TestAnchorRoundBoundsEachProbe: on the cluster an anchor outside the pod
+// network spent its whole round waiting for TCP to give up on endpoints it
+// could not reach, one after another, and never measured the substrates it
+// could. A round now leaves out silent substrates, bounds each
+// measurement and measures substrates in parallel.
+func TestAnchorRoundBoundsEachProbe(t *testing.T) {
+	ctx := context.Background()
+	c, _ := kubefake.New()
+	now := time.Now()
+	res := &identity.Resolver{Dir: directory(c)}
+	add := func(name string, key ed25519.PrivateKey, addr string, beat time.Time) {
+		s := &kube.Substrate{Spec: v1.SubstrateSpec{Physics: "cpu", Zone: "FR", Jurisdiction: "EU", Slots: 1},
+			Status: v1.SubstrateStatus{PublicKey: hex.EncodeToString(key.Public().(ed25519.PublicKey)), Heartbeat: beat,
+				Endpoints: []v1.Endpoint{{Transport: v1.TransportHTTPS, Address: addr}}}}
+		s.Meta.Name = name
+		if _, err := c.ApplySubstrate(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	serve := func(k ed25519.PrivateKey) string {
+		ln, err := (&identity.Server{Key: k, Zone: "FR", Resolver: res, Store: &identity.MemStore{}, AnswerLocate: true}).Start("127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		return ln.Addr()
+	}
+	near, silent, anchor := newKey(t), newKey(t), newKey(t)
+	add("near", near, serve(near), now)
+	// An address of a network this machine has no route into, as a pod IP
+	// of another cluster is to an anchor outside it: the dial hangs.
+	for i := 0; i < 5; i++ {
+		add(fmt.Sprintf("unreachable-%d", i), newKey(t), fmt.Sprintf("10.255.255.%d:7443", i+1), now)
+	}
+	add("silent", silent, serve(silent), now.Add(-time.Hour))
+	src := &locate.Source{C: c, Namespace: "physis-system", Zones: locate.BuiltinZones(), Policy: locate.Policy{MinAnchors: 1}, CacheFor: -1}
+	an := &locate.Anchoring{Source: src, Key: anchor, Probes: 2, Logf: t.Logf, Timeout: 500 * time.Millisecond,
+		Client: &identity.Client{Key: anchor, Resolver: res}}
+	began := time.Now()
+	n, err := an.Round(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("recorded %d: %v", n, err)
+	}
+	if d := time.Since(began); d > 3*time.Second {
+		t.Fatalf("the round took %v: unreachable endpoints held it up", d)
+	}
+	atts, _ := c.ListAttestations(ctx)
+	if atts["near"] == nil || atts["silent"] != nil {
+		t.Fatalf("attestations: %v", atts)
 	}
 }
