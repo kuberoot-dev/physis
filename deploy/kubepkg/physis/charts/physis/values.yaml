@@ -23,9 +23,24 @@ fleet:
   - {name: stochastic-gb, physics: stochastic, zone: GB, operator: bitstream-gb, jurisdiction: UK, slots: 2}
   - {name: hdc-fr, physics: hdc, zone: FR, operator: hypervec-fr, jurisdiction: EU, slots: 2}
   - {name: cgra-pl, physics: cgra, zone: PL, operator: reconf-pl, jurisdiction: EU, slots: 2}
+# Extra arguments for every agent and for the scheduler, for turning on
+# features that are off by default (-listen, -relay, -prekeys, -transports,
+# -require-signed, ...; docs/network.md, "In the agent").
+agentArgs: []
+schedulerArgs: []
 # How strictly agents spread over machines: ScheduleAnyway or DoNotSchedule.
 agentSpread: ScheduleAnyway
 # Trusted principals: name -> Ed25519 public key (hex).
 principals: {}
 # Install the default priced network paths between the zones (deploy/links.yaml).
 installLinks: true
+# The SPIFFE trust domain: physis-ca issues X.509-SVIDs to physis identities
+# (deploy/spiffe.yaml, docs/network.md). Off by default.
+spiffe:
+  enabled: false
+  trustDomain: physis.local
+# Agents under ServiceAccounts of their own, and admission policies that let
+# an agent send relay messages only as itself and delete only its own
+# (deploy/mailbox-policy.yaml, docs/network.md). Off by default.
+mailboxPolicy:
+  enabled: false

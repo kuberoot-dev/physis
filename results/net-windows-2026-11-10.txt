@@ -1,0 +1,136 @@
+# windows, 2026-11-10T01:20:29Z, image localhost:5001/physis:net-1794273053
+NAME              STATUS   ROLES           AGE   VERSION   INTERNAL-IP     EXTERNAL-IP   OS-IMAGE                    KERNEL-VERSION             CONTAINER-RUNTIME
+kuberoot-0e556e   Ready    <none>          66m   v1.37.1   10.244.16.241   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-7a7463   Ready    <none>          66m   v1.37.1   10.244.17.1     <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-be113c   Ready    control-plane   69m   v1.37.1   10.244.16.240   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-fc6aaf   Ready    <none>          66m   v1.37.1   10.244.16.239   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+## 1. the link fr-pl carries data only in [2026-11-10T01:22:02Z, 2026-11-10T01:23:02Z): a move planned now waits for it
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig patch link fr-pl --type merge -p '{"spec":{"windows":[{"start":"2026-11-10T01:22:02Z","end":"2026-11-10T01:23:02Z"}]}}'
+link.physis.kuberoot.dev/fr-pl patched
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig get link fr-pl -o jsonpath='{.spec}{"\n"}'
+{"bytesPerSecond":1250000000,"from":"FR","jPerByte":0.00000477,"latencySeconds":0.02,"pathJurisdictions":["EU"],"source":"ref:aslan2018 (0.06 kWh/GB in 2015, halving every two years, extrapolated to 2026); bandwidth and latency: assumption","to":"PL","windows":[{"end":"2026-11-10T01:23:02Z","start":"2026-11-10T01:22:02Z"}]}
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-move get problem win-1-1820 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; p=s["plan"]; print("phase", s["phase"], "work start", p["start"]); print(json.dumps(p.get("move"), indent=1))'
+phase Planned work start 2026-11-10T01:22:02Z
+{
+ "bytes": 67108864,
+ "digest": "sha256:bd827c39665598e8479df28be38a98a788dd78b6e2a8da6e96b9575ad47c3f9c",
+ "from": "physis:7yq7fdbii2zo4rgmoix46t6o6ad3qlzb7mesblqr5r5jpyauh475twy",
+ "fromSubstrate": "wp-1",
+ "joules": 320.10928128,
+ "link": "fr-pl",
+ "modelSeconds": 0.0736870912,
+ "note": "link fr-pl is scheduled: the move uses 1 window(s) [01:22:02-01:23:02Z] and arrives 2026-11-10T01:22:02Z",
+ "seconds": 0.0736870912,
+ "start": "2026-11-10T01:22:02Z",
+ "to": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+ "toSubstrate": "cpu-fr",
+ "waitSeconds": 51.0117456018,
+ "windows": [
+  {
+   "end": "2026-11-10T01:23:02Z",
+   "start": "2026-11-10T01:22:02Z"
+  }
+ ]
+}
+$ wait_phase net-move win-1-1820 'Succeeded|Failed|Rejected' 600
+Succeeded
+$ receipt net-move win-1-1820 | python3 -c 'import json,sys; r=json.load(sys.stdin); print(json.dumps({k:r.get(k) for k in ("substrate","started","finished","move")}, indent=1))'
+{
+ "substrate": "cpu-fr",
+ "started": "2026-11-10T01:22:17.117869311Z",
+ "finished": "2026-11-10T01:22:17.117936001Z",
+ "move": {
+  "bytes": 67108864,
+  "digest": "sha256:bd827c39665598e8479df28be38a98a788dd78b6e2a8da6e96b9575ad47c3f9c",
+  "from": "physis:7yq7fdbii2zo4rgmoix46t6o6ad3qlzb7mesblqr5r5jpyauh475twy",
+  "link": "fr-pl",
+  "seconds": 14.582076984,
+  "started": "2026-11-10T01:22:02.535162373Z",
+  "to": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+  "via": "quic"
+ }
+}
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs deploy/agent-cpu-fr | grep -E 'win-1-1820|window' | cut -c1-260
+Defaulted container "agent" out of: agent, data (init)
+2026/11/10 01:22:17 net-move/win-1-1820: moved 67108864 bytes of sha256:bd827c39665598e8479df28be38a98a788dd78b6e2a8da6e96b9575ad47c3f9c from physis:7yq7fdbii2zo in 14.6s via quic (256 of 256 chunks, 0 resumed, after 0 failed holders)
+2026/11/10 01:22:17 net-move/win-1-1820 done: exact-fp/fp64 quality 1.0000, device 6.1e-05s 0.000369J, host CPU 6.1e-05s
+## 2. two windows of 10 s, [2026-11-10T01:23:02Z, 2026-11-10T01:23:12Z) and [2026-11-10T01:23:42Z, 2026-11-10T01:23:52Z): a move longer than one is split across both
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig patch link fr-pl --type merge -p '{"spec":{"windows":[{"start":"2026-11-10T01:23:02Z","end":"2026-11-10T01:23:12Z"},{"start":"2026-11-10T01:23:42Z","end":"2026-11-10T01:23:52Z"}]}}'
+link.physis.kuberoot.dev/fr-pl patched
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-move get problem win-2-1820 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; p=s.get("plan") or {}; print("phase", s["phase"], "work start", p.get("start"), s.get("message")); print(json.dumps(p.get("move"), indent=1))'
+phase Planned work start 2026-11-10T01:23:46Z None
+{
+ "bytes": 67108864,
+ "digest": "sha256:cc8d61ac45a14c1241f7b75c3617c2ce35447c65f016cc68a08850e2efbfd11b",
+ "from": "physis:rzsshmvhki7rb7p3ikwxoxoji7opfkegoybzjsw2uer3orllzpsunga",
+ "fromSubstrate": "wp-2",
+ "joules": 320.10928128,
+ "link": "fr-pl",
+ "modelSeconds": 0.0736870912,
+ "note": "link fr-pl is scheduled: the move uses 2 window(s) [01:23:02-01:23:12Z 01:23:42-01:23:52Z] and arrives 2026-11-10T01:23:46Z",
+ "seconds": 14.582076984,
+ "start": "2026-11-10T01:23:02Z",
+ "to": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+ "toSubstrate": "cpu-fr",
+ "waitSeconds": 62.00212679500001,
+ "windows": [
+  {
+   "end": "2026-11-10T01:23:12Z",
+   "start": "2026-11-10T01:23:02Z"
+  },
+  {
+   "end": "2026-11-10T01:23:52Z",
+   "start": "2026-11-10T01:23:42Z"
+  }
+ ]
+}
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-move get problem win-2-1820 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; [print(" ", r) for r in (s.get("reasons") or []) if "fr-pl" in r]'
+$ wait_phase net-move win-2-1820 'Succeeded|Failed|Rejected' 600
+Succeeded
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-move get problem win-2-1820 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(json.dumps({k:s.get(k) for k in ("phase","claimedBy","replans","reasonCodes","moveFailures","message")}, indent=1))'
+{
+ "phase": "Succeeded",
+ "claimedBy": "cpu-fr",
+ "replans": null,
+ "reasonCodes": [
+  "ZoneNotAllowed"
+ ],
+ "moveFailures": null,
+ "message": null
+}
+$ receipt net-move win-2-1820 | python3 -c 'import json,sys; r=json.load(sys.stdin); print(json.dumps({k:r.get(k) for k in ("substrate","started","finished","move")}, indent=1))'
+{
+ "substrate": "cpu-fr",
+ "started": "2026-11-10T01:23:46.001062137Z",
+ "finished": "2026-11-10T01:23:46.001232382Z",
+ "move": {
+  "bytes": 67108864,
+  "digest": "sha256:cc8d61ac45a14c1241f7b75c3617c2ce35447c65f016cc68a08850e2efbfd11b",
+  "from": "physis:rzsshmvhki7rb7p3ikwxoxoji7opfkegoybzjsw2uer3orllzpsunga",
+  "link": "fr-pl",
+  "resumed": 194,
+  "seconds": 12.934472516,
+  "started": "2026-11-10T01:23:02.030699059Z",
+  "to": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+  "via": "quic"
+ }
+}
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs deploy/agent-cpu-fr | grep -E 'win-2-1820|window' | cut -c1-260
+Defaulted container "agent" out of: agent, data (init)
+2026/11/10 01:23:12 move: the window closed at 2026-11-10T01:23:12Z; continuing in the next
+2026/11/10 01:23:44 net-move/win-2-1820: moved 67108864 bytes of sha256:cc8d61ac45a14c1241f7b75c3617c2ce35447c65f016cc68a08850e2efbfd11b from physis:rzsshmvhki7r in 12.9s via quic (62 of 256 chunks, 194 resumed, after 0 failed holders)
+2026/11/10 01:23:46 net-move/win-2-1820 done: exact-fp/fp64 quality 1.0000, device 0.000187s 0.00113J, host CPU 0.000187s
+## 3. a disruption: the link closed until further notice; a move over it is refused with NoContact
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig patch link fr-pl --type merge -p '{"spec":{"windows":null,"disrupted":{"since":"2026-11-10T01:23:42Z","reason":"stand: fibre cut"}}}'
+link.physis.kuberoot.dev/fr-pl patched
+$ wait_phase net-move win-3-1820 'Succeeded|Failed|Rejected' 60
+Rejected
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-move get problem win-3-1820 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(s["phase"], s.get("claimedBy"), s.get("reasonCodes")); [print(" ", r) for r in (s.get("reasons") or []) if "fr-pl" in r]'
+Rejected None ['ZoneNotAllowed', 'NoContact']
+  cpu-fr: link fr-pl: the link is disrupted (stand: fibre cut) before the deadline 2026-11-10T01:39:25Z
+  loc-a-ws2: link fr-pl: the link is disrupted (stand: fibre cut) before the deadline 2026-11-10T01:39:25Z
+  loc-a-ws4: link fr-pl: the link is disrupted (stand: fibre cut) before the deadline 2026-11-10T01:39:25Z
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig patch link fr-pl --type merge -p '{"spec":{"windows":null,"disrupted":null}}'
+link.physis.kuberoot.dev/fr-pl patched
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig get link fr-pl -o jsonpath='{.spec}{"\n"}'
+{"bytesPerSecond":1250000000,"from":"FR","jPerByte":0.00000477,"latencySeconds":0.02,"pathJurisdictions":["EU"],"source":"ref:aslan2018 (0.06 kWh/GB in 2015, halving every two years, extrapolated to 2026); bandwidth and latency: assumption","to":"PL"}

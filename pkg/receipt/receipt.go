@@ -24,12 +24,29 @@ type Receipt struct {
 	Problem   string `json:"problem"`   // namespace/name
 	Requester string `json:"requester"` // identity that created the problem
 	Mandate   string `json:"mandate,omitempty"`
+	// Workload is the identity of the signed problem (package submit),
+	// Submitter the address of the key that signed it, MandateID the
+	// identity of the mandate it was signed under and SubmissionSignature
+	// the signature itself: with them a receipt shows, checkably and
+	// offline, which identity asked for the result. Empty for unsigned work.
+	Workload            string `json:"workload,omitempty"`
+	Submitter           string `json:"submitter,omitempty"`
+	MandateID           string `json:"mandateID,omitempty"`
+	SubmissionSignature string `json:"submissionSignature,omitempty"`
 	// What was computed.
 	InstanceDigest string `json:"instanceDigest"`
 	Algorithm      string `json:"algorithm"`
 	Effort         string `json:"effort"`
 	Code           string `json:"code"` // build of the agent
 	Seed           uint64 `json:"seed"`
+	// DataDigest is the content address of the input dataset the agent
+	// checked before computing, when the problem named one.
+	DataDigest string `json:"dataDigest,omitempty"`
+	// Move is how the dataset reached this substrate, when it had to.
+	Move *Move `json:"move,omitempty"`
+	// Return is how the result was moved back, when the problem asked
+	// for it (spec.returnTo); its digest is ResultDigest.
+	Return *Move `json:"return,omitempty"`
 	// On what.
 	Substrate string `json:"substrate"`
 	Physics   string `json:"physics"`
@@ -60,6 +77,29 @@ type Receipt struct {
 	// key, hex.
 	Key       string `json:"key"`
 	Signature string `json:"signature,omitempty"`
+}
+
+// Move records the transfer of a problem's dataset to the substrate that
+// computed: from which identity, over which link, how many bytes and how
+// long it really took. The digest was checked before the data was used.
+type Move struct {
+	From    string    `json:"from"` // identity address of the holder
+	To      string    `json:"to"`   // identity address of the receiver
+	Link    string    `json:"link,omitempty"`
+	Via     string    `json:"via,omitempty"` // transport: https, mptcp, quic, homa or api-relay
+	Digest  string    `json:"digest"`
+	Bytes   int64     `json:"bytes"`
+	Seconds float64   `json:"seconds"`
+	Started time.Time `json:"started"`
+	Retries int       `json:"retries,omitempty"`
+	// Resumed chunks were already at the receiver (an earlier, broken
+	// move) and did not move again; Fallbacks counts holders that failed
+	// before this one delivered.
+	Resumed   int `json:"resumed,omitempty"`
+	Fallbacks int `json:"fallbacks,omitempty"`
+	// Pending: the receiver had not acknowledged the return when the
+	// receipt was signed.
+	Pending bool `json:"pending,omitempty"`
 }
 
 // body is the canonical form that is hashed and signed: the receipt with an

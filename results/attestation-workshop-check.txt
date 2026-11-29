@@ -1,0 +1,56 @@
+3 anchors declared and verified
+adiabatic-fr         FR   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+analog-imc-fr        FR   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+cgra-pl              PL   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+cpu-de               DE   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+cpu-fr               FR   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+cpu-gb               GB   UK   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+cpu-pl               PL   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+dataflow-pl          PL   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+hdc-fr               FR   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+ising-digital-pl     PL   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+loc-de-claim         DE   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws2 a-ws3 a-ws4]
+    disc 60.290,24.990 r=86 km
+    disc 60.290,24.990 r=107 km
+    disc 60.290,24.990 r=52 km
+    every point the measurements allow is outside DE
+loc-ee-claim         EE   EU   Refuted       confidence 0.00 margin    0 km anchors [a-ws2 a-ws3 a-ws4]
+    disc 60.290,24.990 r=99 km
+    disc 60.290,24.990 r=114 km
+    disc 60.290,24.990 r=48 km
+    every point the measurements allow is outside EE
+loc-fi-honest        FI   EU   Inconclusive  confidence 0.00 margin    0 km anchors [a-ws2 a-ws3 a-ws4]
+    disc 60.290,24.990 r=99 km
+    disc 60.290,24.990 r=104 km
+    disc 60.290,24.990 r=74 km
+    the measurements allow points outside FI
+neuromorphic-pl      PL   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+optical-ising-gb     GB   UK   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+organoid-fr          FR   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+pbit-gb              GB   UK   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+photonic-de          DE   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+pim-dram-fr          FR   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+qpu-de               DE   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+sfq-de               DE   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+stochastic-gb        GB   UK   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required
+systolic-de          DE   EU   Insufficient  confidence 0.00 margin    0 km anchors []
+    1 valid fresh measurements from distinct anchors, 2 required

@@ -1,0 +1,37 @@
+# relay, 2026-11-10T00:31:54Z, image localhost:5001/physis:net-1794270121
+NAME              STATUS   ROLES           AGE   VERSION   INTERNAL-IP     EXTERNAL-IP   OS-IMAGE                    KERNEL-VERSION             CONTAINER-RUNTIME
+kuberoot-0e556e   Ready    <none>          18m   v1.37.1   10.244.16.241   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-7a7463   Ready    <none>          18m   v1.37.1   10.244.17.1     <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-be113c   Ready    control-plane   20m   v1.37.1   10.244.16.240   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-fc6aaf   Ready    <none>          18m   v1.37.1   10.244.16.239   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+A = relay-a (physis:og6kr36skj6v6enr5bzcf5o5hxzgntswr5n2i7p2p7vxwkeg37dn5ia) on kuberoot-7a7463; B = relay-b (physis:bpdbbpuv6d3e3475drasydjk7kxazr2ikhij43zmvrowqttxft7z4ji) on kuberoot-be113c
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig get substrate relay-b -o jsonpath='{.status.endpoints}{"\n"}{.status.prekeys}{"\n"}'
+[{"transport":"api-relay"}]
+[{"expires":"2026-11-12T00:32:13Z","id":"08a80b28d32b265b","key":"1558b77438392f4dc9b531dcb0276f20e7db0e251c92e79b60f5fd239d33bb73","signature":"de92c66f2c34b7299f21857f82eaca24527e534d4bdf91f3bcec54f8b28cdc7f02db61849c48be45b13374cfa5f3cc0fd06aaeca52c8bfb64d8d327506142d01"}]
+## B goes away (its pod is deleted; its prekeys stay on its node)
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system get pods -l substrate=relay-b
+No resources found in physis-system namespace.
+## A sends dataset.bin to B as a bundle and waits for the acknowledgement
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system get messages -l physis.kuberoot.dev/to=bpdbbpuv6d3e3475drasydjk7kxazr2ikhij43zmvrowqttxft7z4ji -o custom-columns=NAME:.metadata.name,KIND:.spec.kind,FROM:.spec.from,PREKEY:.spec.prekey,EXPIRES:.spec.expires --sort-by=.metadata.name | head -6
+NAME                                 KIND     FROM                                                             PREKEY             EXPIRES
+m-03554811530408403a6d12e8bd03ec81   bundle   physis:og6kr36skj6v6enr5bzcf5o5hxzgntswr5n2i7p2p7vxwkeg37dn5ia   08a80b28d32b265b   2026-11-10T01:02:48Z
+m-0b157efdda30063e36f89fcfa214a3ee   bundle   physis:og6kr36skj6v6enr5bzcf5o5hxzgntswr5n2i7p2p7vxwkeg37dn5ia   08a80b28d32b265b   2026-11-10T01:02:48Z
+m-0f52f8ab87352a2762fcd8231acdba71   bundle   physis:og6kr36skj6v6enr5bzcf5o5hxzgntswr5n2i7p2p7vxwkeg37dn5ia   08a80b28d32b265b   2026-11-10T01:02:48Z
+m-175d067d8abb100bbc5d9627e3211ff4   bundle   physis:og6kr36skj6v6enr5bzcf5o5hxzgntswr5n2i7p2p7vxwkeg37dn5ia   08a80b28d32b265b   2026-11-10T01:02:48Z
+m-21a1f84dae847c9aa6955c6c57829a44   bundle   physis:og6kr36skj6v6enr5bzcf5o5hxzgntswr5n2i7p2p7vxwkeg37dn5ia   08a80b28d32b265b   2026-11-10T01:02:48Z
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system get messages -l physis.kuberoot.dev/to=bpdbbpuv6d3e3475drasydjk7kxazr2ikhij43zmvrowqttxft7z4ji --no-headers | wc -l
+      24
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system get message m-03554811530408403a6d12e8bd03ec81 -o jsonpath='{.spec.payload}' | head -c 120; echo
+f8wWW3csJotJ0GJSZBcrWvrKiuq7E6lkzPaDAQ4BbwROVoXB2RpqUhBhHwDeJuw8lt3DE9T7jToAvQFVX2YWGYoKQDRhYZ0jPqP+CiEmrLs4v86Uv/TADDvl
+$ logs relay-a-send .
+2026/11/10 00:32:51 sent dataset.bin (sha256:5485972b8c0b49c658df4f944c00d4c39edcca7264fa28c8e54c7cebf546bf32) to physis:bpdbbpuv6d3e as 24 parts; waiting for the acknowledgement until 2026-11-10T01:02:48Z
+## 90 s later B comes back
+$ logs relay-b 'relay:|prekey'
+2026/11/10 00:34:59 relay: received dataset.bin (6291456 bytes, sha256:5485972b8c0b49c658df4f944c00d4c39edcca7264fa28c8e54c7cebf546bf32) from physis:og6kr36skj6v (substrate relay-a)
+$ logs relay-a-send .
+2026/11/10 00:32:51 sent dataset.bin (sha256:5485972b8c0b49c658df4f944c00d4c39edcca7264fa28c8e54c7cebf546bf32) to physis:bpdbbpuv6d3e as 24 parts; waiting for the acknowledgement until 2026-11-10T01:02:48Z
+2026/11/10 00:34:59 delivered: physis:bpdbbpuv6d3e acknowledged dataset.bin
+digest of what A holds: sha256:5485972b8c0b49c658df4f944c00d4c39edcca7264fa28c8e54c7cebf546bf32
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system get messages -l physis.kuberoot.dev/to=bpdbbpuv6d3e3475drasydjk7kxazr2ikhij43zmvrowqttxft7z4ji --no-headers | wc -l
+No resources found in physis-system namespace.
+       0

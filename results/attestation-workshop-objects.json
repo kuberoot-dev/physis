@@ -1,0 +1,938 @@
+{
+    "apiVersion": "v1",
+    "items": [
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:21:56Z",
+                "generation": 27,
+                "name": "adiabatic-fr",
+                "resourceVersion": "119958",
+                "uid": "42f7edb1-daff-4302-b5e1-b8aacb81b271"
+            },
+            "spec": {
+                "identity": "physis:wh7jefj2hz2hke5pqk5utgrxd6k72s5r6h3bqwafjn6c6ibw5ocyk5q",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "eb8XPKkSVUau9pOdMi+6eGXY9pohkTBEO8/2URqH5n1GHq0OV5Bh+ABwVq5x4ISKPCFWM8xydoFPcsuLMG/NAA==",
+                        "at": "2026-11-10T01:39:50.196975783Z",
+                        "nonce": "61fc0213192a63cb517c7386d22efef8e1534b86f017526dd44b45360d9a4ba3",
+                        "probes": 20,
+                        "rttNanoseconds": 546550,
+                        "signature": "P/6U0q88r4Fo6Fozhs4pDecq8rYtdQoPL7IzbdinestVvFhE7/tei626+EYm6PPPIZZYRmFALkraf9ZCKfIMDA==",
+                        "target": "physis:wh7jefj2hz2hke5pqk5utgrxd6k72s5r6h3bqwafjn6c6ibw5ocyk5q"
+                    }
+                ],
+                "substrate": "adiabatic-fr"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.20991384Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "FR"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:21:56Z",
+                "generation": 28,
+                "name": "analog-imc-fr",
+                "resourceVersion": "119956",
+                "uid": "14eb15c9-c055-4427-8ca5-b05f6e7806ed"
+            },
+            "spec": {
+                "identity": "physis:yaf3w7ekwdqab4z7s3pxeqtrv24xubk4xgkl7orzje2js5gsp6ibw5y",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "8roG1LMKx6tPtz/C1YX1h+ZZj7eQi41sYyy7MoN2AdQ1N8Ad8cjTVK/BCCp75/gPnSzRtoYIV1X8iHBlRaUBDw==",
+                        "at": "2026-11-10T01:39:50.198395213Z",
+                        "nonce": "f662c7834dd76f9b7b892f9b76e82da1d9c3eaf59198841477de35d51927e92e",
+                        "probes": 20,
+                        "rttNanoseconds": 199880,
+                        "signature": "zc7FOVkHF3hSEGgzmjxBiSOhRo6wPmp6F0kJ+oLMd5byPJzfkda1ZVIFJgEdqBcCjBLZFS8FKj9Lv6AB5BrxAA==",
+                        "target": "physis:yaf3w7ekwdqab4z7s3pxeqtrv24xubk4xgkl7orzje2js5gsp6ibw5y"
+                    }
+                ],
+                "substrate": "analog-imc-fr"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.203887481Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "FR"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:21:56Z",
+                "generation": 28,
+                "name": "cgra-pl",
+                "resourceVersion": "119962",
+                "uid": "5e1a0aeb-af8d-4c33-bfde-7e03881a752a"
+            },
+            "spec": {
+                "identity": "physis:mvvfpvlv7b7k5asrz73leg6myoisd6djk2c3fm54crn5ikwjomhaqvi",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "vGSzaVY8G6L4CSCd9fAUGKrVyn5rXDh9Vb3a4fflVvsALhbho+Kn6zbfW47qRm51Q63+9+CHOCWAzw0BP+doDA==",
+                        "at": "2026-11-10T01:39:50.211349123Z",
+                        "nonce": "360e645ab511cf6044d1a52c039585f3b1764957ed5a489c96e2c410f2a9eb0d",
+                        "probes": 20,
+                        "rttNanoseconds": 599379,
+                        "signature": "SXKJFEsV8oVLR5rYoMf5N97O31OJpma6cd2FCDnQFS7wai22QCFzRO9VEnxrjopfMdNr6cMV+1RUnqvOst9rAQ==",
+                        "target": "physis:mvvfpvlv7b7k5asrz73leg6myoisd6djk2c3fm54crn5ikwjomhaqvi"
+                    }
+                ],
+                "substrate": "cgra-pl"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.22346689Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "PL"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:21:56Z",
+                "generation": 27,
+                "name": "cpu-de",
+                "resourceVersion": "119963",
+                "uid": "5bfb254a-82b0-4b5b-953f-42de2d6e7149"
+            },
+            "spec": {
+                "identity": "physis:s5keszixvvtiiirqceyrpltvfrtrlggfqlp2hw37mdj5bc5v35txvpq",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "ZdmayTM4PGJDCdVws/GiK0T52o1dO0VMy1HD/kBJPf5uoqApGpp5+D8+2USB6cW+wQEGYbNxXButuMx/5W0aAg==",
+                        "at": "2026-11-10T01:39:50.210255243Z",
+                        "nonce": "5a33b6682e750b62f50535a2eb7b549da5f035ce8c350394a5b26467f85f4100",
+                        "probes": 20,
+                        "rttNanoseconds": 540431,
+                        "signature": "hl7o/AXsuB7vKwOxoQZaxVjtSLjkLdPqtHfOqXkcmnMy0bBq1ucNC3jGwCwyJLkWiZ1ewj0+DUIFrr8eHVH6Bw==",
+                        "target": "physis:s5keszixvvtiiirqceyrpltvfrtrlggfqlp2hw37mdj5bc5v35txvpq"
+                    }
+                ],
+                "substrate": "cpu-de"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.231537456Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "DE"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:21:56Z",
+                "generation": 27,
+                "name": "cpu-fr",
+                "resourceVersion": "119961",
+                "uid": "6b8b465a-6d3a-4f89-b428-22b7268db84e"
+            },
+            "spec": {
+                "identity": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "fgli4RBn2QC57i89ZR64aoQsNErmhZFfyzIzxtEiWCiiOXiqXNbDRXC8cKgVsdSXwAYdrcWZvHl1hPcYkEn2AQ==",
+                        "at": "2026-11-10T01:39:50.211050105Z",
+                        "nonce": "3cee16b5dc0942e0379a78e5d3b6fdc2c9c5943a2598f789bdd434e1a6c97ad6",
+                        "probes": 20,
+                        "rttNanoseconds": 551477,
+                        "signature": "oUPh0V5X27azi9+mFaPBDpS0IbiyB3fdQXvaxPsnAj9FVu7HyHpSQi+wg25HHsuyUKao9wbJzikv3Kdb+Mk1BA==",
+                        "target": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci"
+                    }
+                ],
+                "substrate": "cpu-fr"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.219805328Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "FR"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:21:56Z",
+                "generation": 27,
+                "name": "cpu-gb",
+                "resourceVersion": "119955",
+                "uid": "78fe1f00-5b02-4b94-a2be-b06b81804267"
+            },
+            "spec": {
+                "identity": "physis:kfoyzuocyvlattdwjfl2epvikdky3b3v3nprgwtpa67n67g6ru3erma",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "EIJS4ShHGmtMYQGaoGB1Jt7hKEctIYdAGI75Dy9rIp0NJlMjm7CtaIbVj7ho6k/e70fjjkVaeOume1dyXhWqCg==",
+                        "at": "2026-11-10T01:39:50.19514658Z",
+                        "nonce": "49e8d55af52bbc5831e3f546664f857e5bd042ef9f8d3bf24aa9f745de1c03e7",
+                        "probes": 20,
+                        "rttNanoseconds": 227672,
+                        "signature": "VK8yyeFqyzg/LBDnB3feBMgtUoIfX6pY5+dmpn7xyeNFao/wYzBNdGUeFvN1IFIIDmCISs5LNpM0LX2HE3jPBg==",
+                        "target": "physis:kfoyzuocyvlattdwjfl2epvikdky3b3v3nprgwtpa67n67g6ru3erma"
+                    }
+                ],
+                "substrate": "cpu-gb"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.201559279Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "UK",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "GB"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:21:56Z",
+                "generation": 28,
+                "name": "cpu-pl",
+                "resourceVersion": "119960",
+                "uid": "b7581907-8a85-4bda-ad22-d0673219832c"
+            },
+            "spec": {
+                "identity": "physis:b6p3nhryu3nst2etbrtni6nemmst6jdlojdkgo3z2agp4qh2nhni63q",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "t+Cq02/f7zwoeR/iYef76F4oLDO9rvj+1qz3OhH9zcR0yiZnvh2VY48mc7+FRW8M54LFMOZlSQHsweP/+2s+Dw==",
+                        "at": "2026-11-10T01:39:50.21013385Z",
+                        "nonce": "1c0da2d03f5d15aa0a66c91cd839bac4f329180bea2cd7b1b9ef5e8c821300ab",
+                        "probes": 20,
+                        "rttNanoseconds": 602123,
+                        "signature": "sPSc2/7zo+uPATKtfIM5ccAAALqcJE3AWeLFlJ/dJ0Z5oFurCMUD2xQ95vfLRYs5PL1bu8Ta4SogC/3CvUcbDw==",
+                        "target": "physis:b6p3nhryu3nst2etbrtni6nemmst6jdlojdkgo3z2agp4qh2nhni63q"
+                    }
+                ],
+                "substrate": "cpu-pl"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.214903405Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "PL"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:21:57Z",
+                "generation": 28,
+                "name": "dataflow-pl",
+                "resourceVersion": "119957",
+                "uid": "97eaffeb-9fb4-4b91-b43c-148baaffc11a"
+            },
+            "spec": {
+                "identity": "physis:7vhut4bt255hnn57liwh7ygynp2lzelaobg4nyh2lnwirk37rg6x4fa",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "Ce6WQkwlrE7SHbUtjVhN6n5eTfjb9b2Fn8VLL9C+bY/boaGbtiZmBZDTwIUK61fSwfeTE6DfcK0iLpm6+N58AA==",
+                        "at": "2026-11-10T01:39:50.19131324Z",
+                        "nonce": "f1983eb04ad689538f794674b9a5004d74906b09de98d763478f5f3eee3464a6",
+                        "probes": 20,
+                        "rttNanoseconds": 196696,
+                        "signature": "kV74GtboCfKgIWicorxqnUfkNzIdkjuCFjrZO/AZ1PuxFRkKfGnOUBrziflXcSnyvohMuEe4l30d8eK2FpAWBQ==",
+                        "target": "physis:7vhut4bt255hnn57liwh7ygynp2lzelaobg4nyh2lnwirk37rg6x4fa"
+                    }
+                ],
+                "substrate": "dataflow-pl"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.203281222Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "PL"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:21:57Z",
+                "generation": 28,
+                "name": "hdc-fr",
+                "resourceVersion": "119966",
+                "uid": "c8817bad-1135-41a9-98b4-c13bd35cae29"
+            },
+            "spec": {
+                "identity": "physis:js6utm5fn7xc2gp5vkbv3ptbwbcbw4pvqeh2romjqqreouk7pinwx5i",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "Pxtqwjlp3bugjaWHd+pq2t83yBr4RMjrxwL8HDfKfK0CvDLVbHFpJ3HzjTqYZgD/u2qDb5dRigFxFFYw0n7ACg==",
+                        "at": "2026-11-10T01:39:50.236819188Z",
+                        "nonce": "60b0edfd4a48f8ae2dd002223e507f71864ac6d74d4f3e5062984a0a143311c7",
+                        "probes": 20,
+                        "rttNanoseconds": 345588,
+                        "signature": "SyNO3yiaLiZcPtJ35dcADQIE1H/8eJ9ci60ySoULKlTvCVtVeaPm7YOBwDBfRnARzJNvyuSoLO6kXqqzUJ0NCQ==",
+                        "target": "physis:js6utm5fn7xc2gp5vkbv3ptbwbcbw4pvqeh2romjqqreouk7pinwx5i"
+                    }
+                ],
+                "substrate": "hdc-fr"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.275835493Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "FR"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:21:57Z",
+                "generation": 28,
+                "name": "ising-digital-pl",
+                "resourceVersion": "119965",
+                "uid": "6222937f-71a5-42f2-bd0b-1be5eec846cf"
+            },
+            "spec": {
+                "identity": "physis:x44pfe33ugwrlgw5qi73lpydzud7ic4o3bbtc6mlcznlnypweur4kii",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "Yspa/qlvzCYhhojOQp7TmV9XYTXTZAyb6Phwa/RUoEwtagZpmZGZgT+N+DMnAgDovu9SnIDvaTR1sdNvoi43Bw==",
+                        "at": "2026-11-10T01:39:50.238015573Z",
+                        "nonce": "3b97fe94de82032e58aac9489232f759793fc0a45ee76f9d02f92e11aef82a7e",
+                        "probes": 20,
+                        "rttNanoseconds": 305538,
+                        "signature": "HQG4lm6tXen3+u5V6t80uHuBe9E9cAFi8/CYhgn83p8rdbEp5nVXb2fn/Ci2Nmi/tRiJuo7WB85bRo42HcnfBQ==",
+                        "target": "physis:x44pfe33ugwrlgw5qi73lpydzud7ic4o3bbtc6mlcznlnypweur4kii"
+                    }
+                ],
+                "substrate": "ising-digital-pl"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.265771948Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "PL"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:23:34Z",
+                "generation": 29,
+                "name": "loc-de-claim",
+                "resourceVersion": "120509",
+                "uid": "f6d22b99-71a8-42d5-ac0b-83739facf025"
+            },
+            "spec": {
+                "identity": "physis:yrsqvenazv3e7yqa2rspezvnqn2ejhw5twbbti3w7ajukomnuoocsni",
+                "measurements": [
+                    {
+                        "anchor": "physis:ozhmj2pqhu7ko7lspjxeklit5wc3gpfk7snihhiiii62ckjqo6nznzy",
+                        "answer": "yC8MJtGM7ja4uidACDg2lE0x9kouBL5r8VzW6Zc6w6QWYuxwQQaLq0oDEbqMlaze0kvUbxZ4pus/XaFPX42EBA==",
+                        "at": "2026-11-10T01:40:06.979527209Z",
+                        "nonce": "8d5546378b5560fa02d2144098402ebd5ec996bbd1003c9e57c2150d4821ea91",
+                        "probes": 20,
+                        "rttNanoseconds": 662758,
+                        "signature": "4SXEKeW7lwgFKASG7+1bF/92W7JX0NAOLpxG9XVdSlAC6x8XjsyhvmlFrdi6Ro0rPX7eNBBcVJ6PoREclhsrAQ==",
+                        "target": "physis:yrsqvenazv3e7yqa2rspezvnqn2ejhw5twbbti3w7ajukomnuoocsni"
+                    },
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "mA6wfhzaoZnqcoxpuWjN72IiK1GCPR10VWmHV+qwSywMZSK3k8pkbswfBGcwifAI0oGPZMGxE0YLQC8/UEQeDA==",
+                        "at": "2026-11-10T01:39:50.273822383Z",
+                        "nonce": "c095a7fdc05373181648e79cabde474c33334ad98a2382663b7bae8224122930",
+                        "probes": 20,
+                        "rttNanoseconds": 320331,
+                        "signature": "/mkt/IRD1L/EHSblGLaWEZROAG/TwzFtOb+omyS/SnJCHAXJStJPzcAZNdMtzSDR9c9NH7n3giTh0HFmxsFHBg==",
+                        "target": "physis:yrsqvenazv3e7yqa2rspezvnqn2ejhw5twbbti3w7ajukomnuoocsni"
+                    },
+                    {
+                        "anchor": "physis:rq7pfanohdrnpbyhduchmgigddfcyna4wxhfk4ie5wx7cu25agqcj6y",
+                        "answer": "zxha43LH0+M9FTvH8QXFIhX2EqBxmkfSYBoK7cB0utC6T/wr1MTKgPmszjXEkSSeBHporzMqTq/BjmeptZNbAQ==",
+                        "at": "2026-11-10T01:39:18.486025955Z",
+                        "nonce": "41cc6b669d6ff7a2acfddabccfb543127908ee3b1faed36f0da428e11296786e",
+                        "probes": 20,
+                        "rttNanoseconds": 868126,
+                        "signature": "hfrBr1pJ5FSrBNPOE4TX3Agsi9DvIYE99RfAS9OdwlSw33453krGCDZ2EBvcB/k4UEnj6Vv5MIPR7Cc6iqwBAw==",
+                        "target": "physis:yrsqvenazv3e7yqa2rspezvnqn2ejhw5twbbti3w7ajukomnuoocsni"
+                    }
+                ],
+                "substrate": "loc-de-claim"
+            },
+            "status": {
+                "anchors": [
+                    "a-ws2",
+                    "a-ws3",
+                    "a-ws4"
+                ],
+                "attestedAt": "2026-11-10T01:39:18.486025955Z",
+                "checkedAt": "2026-11-10T01:40:06.998019072Z",
+                "checkedBy": "physis:ozhmj2pqhu7ko7lspjxeklit5wc3gpfk7snihhiiii62ckjqo6nznzy",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "every point the measurements allow is outside DE"
+                ],
+                "status": "Refuted",
+                "zone": "DE"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:23:34Z",
+                "generation": 29,
+                "name": "loc-ee-claim",
+                "resourceVersion": "120508",
+                "uid": "99e42ede-73d3-4e11-959d-4eb6f69a0904"
+            },
+            "spec": {
+                "identity": "physis:utzjhzk3lohqk2sy3bvufskln72mxbqepuflpgexxpauk4huxkpatqa",
+                "measurements": [
+                    {
+                        "anchor": "physis:ozhmj2pqhu7ko7lspjxeklit5wc3gpfk7snihhiiii62ckjqo6nznzy",
+                        "answer": "DLU9ck6R1eC6PS0G14Ky/WsUi7d4729E1n+Tkgv8O8HDPz8siwo2M4Rdnq0FDf25IXdbT1mIjmmT4iVieQzSCg==",
+                        "at": "2026-11-10T01:40:06.981446654Z",
+                        "nonce": "e0080cab9016d2c0f98fece9caf18eb9dba9254e59cb0ad0f285be13afae477c",
+                        "probes": 20,
+                        "rttNanoseconds": 794318,
+                        "signature": "ViRj77/qO10D2uH/lcytUPQGcBddBz7dWM9UoS4r6hoK/YqAgRDoZY27n1998c9eWfBRoUASHfUXV0tRo0bKCA==",
+                        "target": "physis:utzjhzk3lohqk2sy3bvufskln72mxbqepuflpgexxpauk4huxkpatqa"
+                    },
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "lQLyWVsMlTgZ6Ui8F7jgFc1jLwsHymGyAbkexVMt+q8iIQZvXa56omqGYHOZSjTsMIMTcWOgjB/EIB4d1UzkBQ==",
+                        "at": "2026-11-10T01:39:50.285512238Z",
+                        "nonce": "2f671838c3671c513c20a76bc7b5bf20a2fd47542b5d1d315c22eb2abc7ac914",
+                        "probes": 20,
+                        "rttNanoseconds": 280791,
+                        "signature": "vLVVqQ74CmMeAD3xjwE/WCDslYCO56yNvZDhAmpK6ICTOVdXcJCwTplAdss4QAEU7Jto7sPaiD35Z4PaVam3AQ==",
+                        "target": "physis:utzjhzk3lohqk2sy3bvufskln72mxbqepuflpgexxpauk4huxkpatqa"
+                    },
+                    {
+                        "anchor": "physis:rq7pfanohdrnpbyhduchmgigddfcyna4wxhfk4ie5wx7cu25agqcj6y",
+                        "answer": "m7MVJsAYw0Vf3EAB8C7rTFh/gn7uqlSMfgmadMJ3Z5HVz54A44LcLNBXLzVEdOaOwP/yTgF4oQOHkHruHMfcAw==",
+                        "at": "2026-11-10T01:39:18.486708473Z",
+                        "nonce": "95454dc06f7954fd13624381903be81994b62a80805dda088a75d30c1e81bfbd",
+                        "probes": 20,
+                        "rttNanoseconds": 936735,
+                        "signature": "5vaM0vk/KswNdoNTG9oXsEn7S91q/1ezf0oiPuMZrGyIy/4Xrsqm97dKM/omQb3K9H+2ocM0pLfUN0hoAHlaCQ==",
+                        "target": "physis:utzjhzk3lohqk2sy3bvufskln72mxbqepuflpgexxpauk4huxkpatqa"
+                    }
+                ],
+                "substrate": "loc-ee-claim"
+            },
+            "status": {
+                "anchors": [
+                    "a-ws2",
+                    "a-ws3",
+                    "a-ws4"
+                ],
+                "attestedAt": "2026-11-10T01:39:18.486708473Z",
+                "checkedAt": "2026-11-10T01:40:06.994205201Z",
+                "checkedBy": "physis:ozhmj2pqhu7ko7lspjxeklit5wc3gpfk7snihhiiii62ckjqo6nznzy",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "every point the measurements allow is outside EE"
+                ],
+                "status": "Refuted",
+                "zone": "EE"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:23:34Z",
+                "generation": 29,
+                "name": "loc-fi-honest",
+                "resourceVersion": "120510",
+                "uid": "6fefa2a4-a9ec-4ee9-9fd3-214fb89836b7"
+            },
+            "spec": {
+                "identity": "physis:b3hewuytlio2wxcp2c5vi6zyingomgxfudjaohjngd3puqyxzo6qm2y",
+                "measurements": [
+                    {
+                        "anchor": "physis:ozhmj2pqhu7ko7lspjxeklit5wc3gpfk7snihhiiii62ckjqo6nznzy",
+                        "answer": "0Z7UNi5a1sT07l5igXWMh8XNMoFl37syyJldZ6BhguJHrRLM28hoIeQc2tzqSlhp7s1QBC7ZwPG7s0oVRQ3eCw==",
+                        "at": "2026-11-10T01:40:06.981930073Z",
+                        "nonce": "32aff0bbbb0ad626228a97d5de14abc6a507a42ef25901e6eba290fe58c68f0c",
+                        "probes": 20,
+                        "rttNanoseconds": 794038,
+                        "signature": "femni7Mcfzv4U0d0pFQOOG7LWoADZrwW1ym8RupzHfo52SZX1U4eUttMAc7RO1zpVR+p7kSmokQXDCQxwEZ/CA==",
+                        "target": "physis:b3hewuytlio2wxcp2c5vi6zyingomgxfudjaohjngd3puqyxzo6qm2y"
+                    },
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "/FuHhqxXFE+MrHZ6IQPuDPTM2aDjqN1Ycp10LdHLCr77GzdvvmC5cw/z4MvQQWXZrBAjh2CnS3D0Ex1lwf+NDQ==",
+                        "at": "2026-11-10T01:39:50.274765708Z",
+                        "nonce": "d84b5e215bd4001291f4f5efa7da56da75bfc784b451b27335f65adfa1f78d2d",
+                        "probes": 20,
+                        "rttNanoseconds": 536595,
+                        "signature": "mMWukFE9x4IwSUV7+9NpY58XNMtTx2HPayTe8pGkyPy0JSe+dGzOm9OZN1gfXZRSGaZbi5z95JDyBwmIk8+zAQ==",
+                        "target": "physis:b3hewuytlio2wxcp2c5vi6zyingomgxfudjaohjngd3puqyxzo6qm2y"
+                    },
+                    {
+                        "anchor": "physis:rq7pfanohdrnpbyhduchmgigddfcyna4wxhfk4ie5wx7cu25agqcj6y",
+                        "answer": "0oci7z+zhkJUXUy+rRSLYqA7VyYlR0O+h4d557z3PqaZWvUiKHKFPcewJiS8l7Xg0ZE4sxQh4sMalwcFYdfYBA==",
+                        "at": "2026-11-10T01:39:18.495000903Z",
+                        "nonce": "c2a21d022d599506836c62fc1d10d6fc63d066e212f32fed2cd920a62ffaedfa",
+                        "probes": 20,
+                        "rttNanoseconds": 836506,
+                        "signature": "gJAopYr4JYIieBauutCy0/IaBaucRTkHALM0JqtQGJ7tNJ0TBlp8YbLMGVRHOtOycoS9QgJKPULDOtsXhzgzDg==",
+                        "target": "physis:b3hewuytlio2wxcp2c5vi6zyingomgxfudjaohjngd3puqyxzo6qm2y"
+                    }
+                ],
+                "substrate": "loc-fi-honest"
+            },
+            "status": {
+                "anchors": [
+                    "a-ws2",
+                    "a-ws3",
+                    "a-ws4"
+                ],
+                "attestedAt": "2026-11-10T01:39:18.495000903Z",
+                "checkedAt": "2026-11-10T01:40:06.99845187Z",
+                "checkedBy": "physis:ozhmj2pqhu7ko7lspjxeklit5wc3gpfk7snihhiiii62ckjqo6nznzy",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "the measurements allow points outside FI"
+                ],
+                "status": "Inconclusive",
+                "zone": "FI"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:22:25Z",
+                "generation": 28,
+                "name": "neuromorphic-pl",
+                "resourceVersion": "119971",
+                "uid": "2ef3c76e-7c61-4bff-831d-a521ae164bc2"
+            },
+            "spec": {
+                "identity": "physis:4r7hhk4tgy3lnaed247puxnh3itma3fvp5wt7eyuutjn3umklwhgaaa",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "9ywQzXxkBCT41hJKNWEaYrKTeuz74vuzBDhETLr1wMjzDGE+thtRUOrZyInKdkZtHhsxCT+Qu0lNUe9xzwjnAw==",
+                        "at": "2026-11-10T01:39:50.282916865Z",
+                        "nonce": "91e6e4c4ace2234f0fb61ce37a0ceea3e14f6f92b4c6ca2a233b776a692c6ce0",
+                        "probes": 20,
+                        "rttNanoseconds": 579249,
+                        "signature": "Vc6dxCS6yvKDzNZ4O3v0APshqHnsFjlBHRIcpNq7BZj4p04st0AuMkYABos82EwkUE4eojH28lIXQsdHAZUWDg==",
+                        "target": "physis:4r7hhk4tgy3lnaed247puxnh3itma3fvp5wt7eyuutjn3umklwhgaaa"
+                    }
+                ],
+                "substrate": "neuromorphic-pl"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.309548833Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "PL"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:22:25Z",
+                "generation": 27,
+                "name": "optical-ising-gb",
+                "resourceVersion": "119970",
+                "uid": "2af1c343-55fc-478a-ab81-55fdb34b465a"
+            },
+            "spec": {
+                "identity": "physis:cgpiovsstig2qtyonamtaypjkflnyzxu5x7u4iitvtxgq2a57qfj52y",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "K1SoAmG57mfiu/MMDRlKrcYdQX1a+3OEVxl5rDiDUKyyUuzcwcltqVfg3dPcxqWCn2DHmlz9J8vHYD1R5APcDA==",
+                        "at": "2026-11-10T01:39:50.281942744Z",
+                        "nonce": "ae8caf9784d73317de369b1d5eec352bbbefa6409b85390ddfd2cd1843ff9409",
+                        "probes": 20,
+                        "rttNanoseconds": 616024,
+                        "signature": "m5u1aEBhbUwWQmtEuclBm3diEyv7R/bbQ+nSq7ep9IuYqVyBMthPabZ8z8UVzn8bj1W77QujgqVIxHCBs9ZgDA==",
+                        "target": "physis:cgpiovsstig2qtyonamtaypjkflnyzxu5x7u4iitvtxgq2a57qfj52y"
+                    }
+                ],
+                "substrate": "optical-ising-gb"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.297304126Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "UK",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "GB"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:22:25Z",
+                "generation": 27,
+                "name": "organoid-fr",
+                "resourceVersion": "119972",
+                "uid": "e2ce8354-c9ba-4905-af12-a0213b900676"
+            },
+            "spec": {
+                "identity": "physis:uv2yz4qua3kjurzsabyub6xaausbrm5fg5bnnx4x47cwiyvdfenqona",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "h3bcxjeowK8g4Xv/gyug431llgYIO/fDLWY1XlVU9IGYfzVeeGbylIh46WhYRyu3wqTS4TgfYJi7/RKQ+wT3Bw==",
+                        "at": "2026-11-10T01:39:50.298654161Z",
+                        "nonce": "5d0319057e45b3a9fa71718f3be702c21007329e114e8752ce6e76f9fdeeba46",
+                        "probes": 20,
+                        "rttNanoseconds": 362314,
+                        "signature": "/3SODi33ee3Z17apaMhuChSmTgWIWaqRIldVhTn6a5iM1ra4ytVe6tvsezEVlAx/mH3Qh03RbZ39IvWi2yr7AA==",
+                        "target": "physis:uv2yz4qua3kjurzsabyub6xaausbrm5fg5bnnx4x47cwiyvdfenqona"
+                    }
+                ],
+                "substrate": "organoid-fr"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.315223795Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "FR"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:22:26Z",
+                "generation": 27,
+                "name": "pbit-gb",
+                "resourceVersion": "119976",
+                "uid": "f65308ae-89e5-4eaf-bc37-137bb3d44395"
+            },
+            "spec": {
+                "identity": "physis:hfsjf4jdrrtlnjj6wmk753vyj2vdehphbcbd3e5s5m6v7y5fskqsrjy",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "m7xHc51HGaoImOkaknW8i7lu6TTpJlCisWNQw3hrZeyU8G1kVhoBjdBF+jIvrrSr6i0wpLeCDTpIQb/juGuCAA==",
+                        "at": "2026-11-10T01:39:50.401141182Z",
+                        "nonce": "58df9f7c94b1436e7e4ea6dd0b4439410b517b2ecaf9f2ed659e0778a0c41aee",
+                        "probes": 20,
+                        "rttNanoseconds": 207071,
+                        "signature": "ziWexRpYav68maDjse/1nAaNbiVaoD3qhGDE7RLLzDcWiEa82TimKRWfjv3/J4eG3t+jRw+pxAluBzSAqhj1Bg==",
+                        "target": "physis:hfsjf4jdrrtlnjj6wmk753vyj2vdehphbcbd3e5s5m6v7y5fskqsrjy"
+                    }
+                ],
+                "substrate": "pbit-gb"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.424119118Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "UK",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "GB"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:22:26Z",
+                "generation": 27,
+                "name": "photonic-de",
+                "resourceVersion": "119981",
+                "uid": "3fa4b5a3-3b62-4ee0-883d-dca34cf307d8"
+            },
+            "spec": {
+                "identity": "physis:2qprnckcmtrnbpoj5di7i7kyguxzdhclwjylhvdm4si7nw2tuka4vli",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "gQxQUalEvcZaTYK6tva6QJ5D9qVDeTdamqm0zXAceIpe1KX/IuZlpwL3K0dRtP4zG9fuALm9B9grhHgLj4DqDw==",
+                        "at": "2026-11-10T01:39:50.434561081Z",
+                        "nonce": "86c5fa3aca2a52cb2a43659d3d0a00df3ecacc3ddcaf896f98b0b2954099a832",
+                        "probes": 20,
+                        "rttNanoseconds": 501793,
+                        "signature": "CjG2gd1s+T6S/4WheEDUW3e96CaIINtYIGUHUQ/H1F+WMjtdkmPDGMmwkj37iNY1NorJIm02OHBfkd0uGE27AQ==",
+                        "target": "physis:2qprnckcmtrnbpoj5di7i7kyguxzdhclwjylhvdm4si7nw2tuka4vli"
+                    }
+                ],
+                "substrate": "photonic-de"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.440459559Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "DE"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:22:26Z",
+                "generation": 27,
+                "name": "pim-dram-fr",
+                "resourceVersion": "119979",
+                "uid": "d7ed9507-dd71-4deb-8a7c-0781480364a9"
+            },
+            "spec": {
+                "identity": "physis:tgg7zrzdzn3jhyrvykgvycrvqoqm4dliko45qflpswsnsayqowmkrta",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "1j2nDBumBYLN2ufdxZ60fXTWlT1QPELVW99TER4lE1XquoLRf9qp9Q0yDTnWHJPgXd+D9wqQ49uT+FIVjJkrDw==",
+                        "at": "2026-11-10T01:39:50.415386229Z",
+                        "nonce": "2f76fcd8319fbe59334f376fb547aadc2e151d8ec08160f260c92277d956f35a",
+                        "probes": 20,
+                        "rttNanoseconds": 343665,
+                        "signature": "9m460qkuT4bexZ0vPEFapEkg+DuauQsEJbmNXcdE+GeizZ0Z3ovH/6JXat7nVZeY2mFk+1Iz2BKee+fBmpiHDA==",
+                        "target": "physis:tgg7zrzdzn3jhyrvykgvycrvqoqm4dliko45qflpswsnsayqowmkrta"
+                    }
+                ],
+                "substrate": "pim-dram-fr"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.432666419Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "FR"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:22:26Z",
+                "generation": 27,
+                "name": "qpu-de",
+                "resourceVersion": "119982",
+                "uid": "bdf2c508-2ac8-4860-9049-00ed9fda2b42"
+            },
+            "spec": {
+                "identity": "physis:uh6pjirznt6hcr6xsvemhwvpofxt3rq2dnxzf5lowz22qznueokae4q",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "s8je+glSCe2PARbUkR8fBkY/4GWZmk3RLuj4CjQzKpYDt0ple+B61/BcmkZRejikD7ODDVGr8eLpzycVzecjCA==",
+                        "at": "2026-11-10T01:39:50.424421772Z",
+                        "nonce": "ceb5daecccf2873f8951bdf12a76e1962715170ae3706fc883cfb6218f21e287",
+                        "probes": 20,
+                        "rttNanoseconds": 318127,
+                        "signature": "aH+pYVHx3dj7TkuIxrt2BoFPRlk+OetSFc+IfLdcFN27i3NhUNf4E6fz9Hj34QHkxzxkCmRa3UGADH+c81z0DA==",
+                        "target": "physis:uh6pjirznt6hcr6xsvemhwvpofxt3rq2dnxzf5lowz22qznueokae4q"
+                    }
+                ],
+                "substrate": "qpu-de"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.443361051Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "DE"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:22:26Z",
+                "generation": 27,
+                "name": "sfq-de",
+                "resourceVersion": "119978",
+                "uid": "6a956617-faac-45f9-8275-abdb5f50c6c0"
+            },
+            "spec": {
+                "identity": "physis:lp4x4wcxurqiriqqvutvpao5iknjj5i443hse2ye26lovahmlywylxy",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "UoqjRSJM4D9QVGUsuEOjPV1riE5QPASxKFDxnaJUxi3eke9ziWZxcKRg5cHSaRDQQ+5KNDudET+VAdfGIJCoBg==",
+                        "at": "2026-11-10T01:39:50.410107531Z",
+                        "nonce": "94a4d694dbef61c2485fee73318fc8d78a78d60969f0625c97d3a9dc6ec2bf17",
+                        "probes": 20,
+                        "rttNanoseconds": 638097,
+                        "signature": "i+Hlk1n35S5mS0zyjxlDTh0w/2C2aTQ2F/DwiEC0PuktbaKG+kieQa0eKdtjXtMGdwBAQyX4E4DEgfwlYJMkCg==",
+                        "target": "physis:lp4x4wcxurqiriqqvutvpao5iknjj5i443hse2ye26lovahmlywylxy"
+                    }
+                ],
+                "substrate": "sfq-de"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.430972939Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "DE"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:22:26Z",
+                "generation": 27,
+                "name": "stochastic-gb",
+                "resourceVersion": "119980",
+                "uid": "00aa825e-99b2-46d7-8c0e-3d5369689b61"
+            },
+            "spec": {
+                "identity": "physis:4awjr7tnhlco77cmpil64njrxlljbjpodhcqbm2eg3ytind6f2uudgy",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "8LxEQ2M30sv0nI7YsupPEKfbVfZjINZ/h973kMUPpOLdYrk3UlNnEHMUD6dbXKOjYiS/L4QKunhnFPNCo99YAg==",
+                        "at": "2026-11-10T01:39:50.413918347Z",
+                        "nonce": "5bbb06fe0f4c8846774b61af2407d6f9c2746aae28b0031451acabd2b59463de",
+                        "probes": 20,
+                        "rttNanoseconds": 213831,
+                        "signature": "sn7JccSuYaUFX3VG90nRClFzhjsWiCbZtBBvqAJcRMKMlQaGpnHaL6UV9Ly8uBxXqe7BrSU1/E2jBylJ5oHMDA==",
+                        "target": "physis:4awjr7tnhlco77cmpil64njrxlljbjpodhcqbm2eg3ytind6f2uudgy"
+                    }
+                ],
+                "substrate": "stochastic-gb"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.439395724Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "UK",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "GB"
+            }
+        },
+        {
+            "apiVersion": "physis.kuberoot.dev/v1alpha1",
+            "kind": "Attestation",
+            "metadata": {
+                "creationTimestamp": "2026-11-10T01:22:26Z",
+                "generation": 27,
+                "name": "systolic-de",
+                "resourceVersion": "119983",
+                "uid": "e015b42e-b9c0-45c8-8612-605e50cca46f"
+            },
+            "spec": {
+                "identity": "physis:dv7uimtor4asqpbpzo4japl4vuk4rluxl4nxzg4n4bi6ug3be5q42zy",
+                "measurements": [
+                    {
+                        "anchor": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                        "answer": "d5HQNdZfG8fwKr5xNTikns2VYxigXTqRv97c6qaWPZk6hgJjdgRGJtom1RoG2Pca54vB3wOGMns/cGVKWzaQDg==",
+                        "at": "2026-11-10T01:39:50.444500701Z",
+                        "nonce": "5688ea0fac6d447369dd7388b847a0cd144576d0dfc50180f27e7b862744e1f4",
+                        "probes": 20,
+                        "rttNanoseconds": 549685,
+                        "signature": "Ip/o+HTiUqxESHBTVOt190sGLiXxNJ0xkvWq9eW7NdIEL5HoCKFrb6tm5Beh4GoJyOQqw708QoQV4G75ipWvAQ==",
+                        "target": "physis:dv7uimtor4asqpbpzo4japl4vuk4rluxl4nxzg4n4bi6ug3be5q42zy"
+                    }
+                ],
+                "substrate": "systolic-de"
+            },
+            "status": {
+                "checkedAt": "2026-11-10T01:39:50.447531507Z",
+                "checkedBy": "physis:6timmfcu2frjiigwrwmeaykud4wsq4fqvoc6eo6ojs4is6nqwm2eagi",
+                "jurisdiction": "EU",
+                "reasons": [
+                    "1 valid fresh measurements from distinct anchors, 2 required"
+                ],
+                "status": "Insufficient",
+                "zone": "DE"
+            }
+        }
+    ],
+    "kind": "List",
+    "metadata": {
+        "resourceVersion": ""
+    }
+}

@@ -34,6 +34,7 @@ import (
 	"github.com/kuberoot-dev/physis/pkg/instances"
 	"github.com/kuberoot-dev/physis/pkg/kube"
 	"github.com/kuberoot-dev/physis/pkg/learn"
+	"github.com/kuberoot-dev/physis/pkg/locate"
 	"github.com/kuberoot-dev/physis/pkg/mandate"
 	"github.com/kuberoot-dev/physis/pkg/plan"
 	"github.com/kuberoot-dev/physis/pkg/reason"
@@ -60,6 +61,7 @@ type scheduler struct {
 	grid  *grid.Provider
 	seen  map[string]bool // problems whose results were folded into the store
 	limit *rateLimiter
+	loc   *locate.Source // location attestation, made when first needed
 }
 
 func main() {
@@ -96,6 +98,7 @@ func main() {
 		}
 	}()
 	ctx := context.Background()
+	go s.runMailbox(ctx)
 	// The level's Lease is renewed on its own clock: a reconcile pass on a
 	// busy or CPU-limited scheduler can outlast the staleness window, and the
 	// other levels would take it for gone.
@@ -217,7 +220,7 @@ func (s *scheduler) reconcile(ctx context.Context) error {
 			continue
 		}
 		live = append(live, &plan.Substrate{Name: sub.Meta.Name, Zone: sub.Spec.Zone, Operator: sub.Spec.Operator, Jurisdiction: sub.Spec.Jurisdiction, Model: m,
-			Reserved: reserved[sub.Meta.Name], Slots: max(sub.Spec.Slots, 1)})
+			Reserved: reserved[sub.Meta.Name], Slots: max(sub.Spec.Slots, 1), Identity: identityOf(sub)})
 	}
 	// Oldest first: the first of several problems with one requestID is the
 	// one planned, and a namespace over its rate keeps its earliest work.
@@ -226,7 +229,7 @@ func (s *scheduler) reconcile(ctx context.Context) error {
 		switch p.Status.Phase {
 		case "", v1.PhasePending:
 			if s.mine(ctx, p) && s.admit(ctx, p, probs, now) {
-				s.plan(ctx, p, live, g, now, spent[p.Meta.Namespace])
+				s.plan(ctx, p, subs, live, g, now, spent[p.Meta.Namespace])
 			}
 		case v1.PhaseZonePlanned:
 			if !s.mine(ctx, p) {
@@ -238,7 +241,7 @@ func (s *scheduler) reconcile(ctx context.Context) error {
 				s.update(ctx, p)
 				continue
 			}
-			s.plan(ctx, p, live, g, now, spent[p.Meta.Namespace])
+			s.plan(ctx, p, subs, live, g, now, spent[p.Meta.Namespace])
 		case v1.PhaseAwaitingApproval:
 			if p.Meta.Annotations[v1.AnnotationApproved] == "true" {
 				p.Status.Phase = v1.PhasePlanned
@@ -290,6 +293,7 @@ func (s *scheduler) learnFrom(p *kube.Problem) {
 	if effort == st.Plan.Effort {
 		s.store.Measure(st.Plan.Substrate, "joules", st.Result.DeviceJoules, st.Plan.ModelJoules)
 	}
+	s.learnMove(&st)
 }
 
 func (s *scheduler) update(ctx context.Context, p *kube.Problem) {
@@ -309,7 +313,7 @@ func (s *scheduler) reject(ctx context.Context, p *kube.Problem, msg string, rea
 	log.Printf("%s/%s rejected: %s", p.Meta.Namespace, p.Meta.Name, msg)
 }
 
-func (s *scheduler) plan(ctx context.Context, p *kube.Problem, live []*plan.Substrate, g *grid.Provider, now time.Time, spent mandate.Spent) {
+func (s *scheduler) plan(ctx context.Context, p *kube.Problem, subs []*kube.Substrate, live []*plan.Substrate, g *grid.Provider, now time.Time, spent mandate.Spent) {
 	var m *mandate.Mandate
 	if p.Spec.Mandate != "" {
 		var err error
@@ -317,6 +321,9 @@ func (s *scheduler) plan(ctx context.Context, p *kube.Problem, live []*plan.Subs
 			s.reject(ctx, p, "no valid mandate: "+err.Error(), nil, []string{reason.MandateInvalid})
 			return
 		}
+	}
+	if !s.checkSubmission(ctx, p, m, now) {
+		return
 	}
 	shape, err := instances.Shape(p.Spec.Class, p.Spec.Instance)
 	if err != nil {
@@ -345,14 +352,34 @@ func (s *scheduler) plan(ctx context.Context, p *kube.Problem, live []*plan.Subs
 			now = *nb
 		}
 	}
+	var data *plan.Data
+	if p.Spec.Data != nil {
+		var r *refusal
+		if data, r = dataFor(ctx, &p.Spec, subs, now); r == nil {
+			live, r = afterFailedMoves(&p.Status, live, data)
+		}
+		if r != nil {
+			s.reject(ctx, p, r.msg, nil, []string{r.code})
+			return
+		}
+	}
+	back, r := returnFor(ctx, &p.Spec, subs, shape)
+	if r != nil {
+		s.reject(ctx, p, r.msg, nil, []string{r.code})
+		return
+	}
 	req := &plan.Request{ID: p.Meta.Name, Shape: shape, Quality: p.Spec.Quality, Confidence: p.Spec.Confidence, Deadline: deadline,
 		Deferrable: p.Spec.Deferrable, Policy: plan.Policy(p.Spec.Policy), Budget: p.Spec.Budget, Zones: zones,
-		Jurisdictions: p.Spec.Jurisdictions, DataZone: p.Spec.DataZone, DataBytes: p.Spec.DataBytes}
+		Jurisdictions: p.Spec.Jurisdictions, DataZone: p.Spec.DataZone, DataBytes: p.Spec.DataBytes, Data: data, Return: back}
 	if len(p.Spec.Physics) > 0 {
 		req.Pin = &plan.PinAlgorithm{}
 		for _, x := range p.Spec.Physics {
 			req.Pin.Physics = append(req.Pin.Physics, device.Physics(x))
 		}
+	}
+	if p.Spec.AttestedLocation {
+		req.RequireAttested = true
+		live = s.withAttestations(ctx, live, subs, now)
 	}
 	env := &plan.Env{Substrates: live, Grid: g, Learn: s.store, Now: now, PUE: 1.2, InterZoneJPerByte: *interZoneJB, IntraZoneJPerByte: *interZoneJB / 10, Links: s.links(ctx)}
 	d, err := plan.Plan(env, req)

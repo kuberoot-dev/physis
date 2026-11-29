@@ -69,9 +69,27 @@ func peerID(rawCerts [][]byte) (ID, error) {
 // the caller asked for: the endpoint is stale or forged.
 var ErrWrongPeer = errors.New("identity: endpoint is held by another identity")
 
-// serverTLS accepts any client that proves an Ed25519 identity; what the
-// client may do is decided per request from its identity.
-func serverTLS(priv ed25519.PrivateKey) (*tls.Config, error) {
+// PeerMapper maps a peer's certificate chain that is not a self-signed
+// identity certificate, such as an X.509-SVID issued by a trust domain the
+// substrate trusts, to the identity it stands for (package svid). It must
+// verify the chain itself; TLS has already checked that the peer holds the
+// private key of the leaf.
+type PeerMapper func(chain [][]byte) (ID, error)
+
+// peerOfChain reads the identity behind a chain: the key of an Ed25519
+// leaf, or else whatever the mapper, when there is one, makes of it.
+func peerOfChain(raw [][]byte, m PeerMapper) (ID, error) {
+	id, err := peerID(raw)
+	if err == nil || m == nil || len(raw) == 0 {
+		return id, err
+	}
+	return m(raw)
+}
+
+// serverTLS accepts any client that proves an Ed25519 identity, or a
+// chain the mapper accepts; what the client may do is decided per request
+// from its identity.
+func serverTLS(priv ed25519.PrivateKey, m PeerMapper) (*tls.Config, error) {
 	cert, err := certificate(priv)
 	if err != nil {
 		return nil, err
@@ -82,7 +100,7 @@ func serverTLS(priv ed25519.PrivateKey) (*tls.Config, error) {
 		ClientAuth:   tls.RequireAnyClientCert,
 		NextProtos:   []string{"http/1.1"},
 		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
-			_, err := peerID(raw)
+			_, err := peerOfChain(raw, m)
 			return err
 		},
 	}, nil
@@ -93,7 +111,7 @@ func serverTLS(priv ed25519.PrivateKey) (*tls.Config, error) {
 // apply here; VerifyConnection, which runs regardless, pins the key. There
 // is no session cache, so every connection is a full handshake in which the
 // peer signs anew.
-func clientTLS(priv ed25519.PrivateKey, want ID) (*tls.Config, error) {
+func clientTLS(priv ed25519.PrivateKey, want ID, m PeerMapper) (*tls.Config, error) {
 	cert, err := certificate(priv)
 	if err != nil {
 		return nil, err
@@ -107,11 +125,11 @@ func clientTLS(priv ed25519.PrivateKey, want ID) (*tls.Config, error) {
 			if len(cs.PeerCertificates) == 0 {
 				return ErrWrongPeer
 			}
-			pub, ok := cs.PeerCertificates[0].PublicKey.(ed25519.PublicKey)
-			if !ok {
-				return ErrWrongPeer
+			raw := make([][]byte, len(cs.PeerCertificates))
+			for i, c := range cs.PeerCertificates {
+				raw[i] = c.Raw
 			}
-			got, err := FromPublicKey(pub)
+			got, err := peerOfChain(raw, m)
 			if err != nil || got != want {
 				return fmt.Errorf("%w: wanted %s, found %s", ErrWrongPeer, want.Short(), got.Short())
 			}

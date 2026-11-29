@@ -1,0 +1,34 @@
+# physis-netd: the node network by identity (docs/network.md, "Pod network
+# and services by identity"). It is a node component, like kube-proxy, not
+# part of the scheduling layer: it reads Nodes and writes its own node's
+# announcement, which physis itself never does (principle P7; the physis
+# RBAC in deploy/rbac.yaml stays without Node access).
+#
+# On kuberoot it runs as a node service with kube-proxy's credentials: the
+# node's own identity on workers (group system:nodes, where NodeRestriction
+# limits writes to the node's own Node object) and system:kube-proxy on the
+# control plane.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: physis-netd}
+rules:
+- apiGroups: [""]
+  resources: [pods, services, serviceaccounts, nodes]
+  verbs: [get, list, watch]
+- apiGroups: [""]
+  resources: [nodes]
+  verbs: [patch]
+- apiGroups: [discovery.k8s.io]
+  resources: [endpointslices]
+  verbs: [get, list, watch]
+- apiGroups: [physis.kuberoot.dev]
+  resources: [substrates, links]
+  verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: physis-netd}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: physis-netd}
+subjects:
+- {apiGroup: rbac.authorization.k8s.io, kind: Group, name: system:nodes}
+- {apiGroup: rbac.authorization.k8s.io, kind: User, name: system:kube-proxy}

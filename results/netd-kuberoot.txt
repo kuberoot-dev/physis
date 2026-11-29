@@ -1,0 +1,94 @@
+# physis networking e2e, 2026-11-10T02:19:08Z, nodes kuberoot-9aeba1 and kuberoot-cfbd5b
+NAME              STATUS   ROLES           AGE     VERSION   INTERNAL-IP     EXTERNAL-IP   OS-IMAGE                          KERNEL-VERSION             CONTAINER-RUNTIME
+kuberoot-9aeba1   Ready    control-plane   8m23s   v1.37.1   10.244.19.116   <none>        kuberoot 0.1.0-dev (physis-net)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-cfbd5b   Ready    <none>          28s     v1.37.1   10.244.19.119   <none>        kuberoot 0.1.0-dev (physis-net)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+NAME        READY   STATUS    RESTARTS   AGE   IP           NODE              NOMINATED NODE   READINESS GATES
+client-eu   1/1     Running   0          9s    10.200.1.2   kuberoot-cfbd5b   <none>           <none>
+client-uk   1/1     Running   0          6s    10.200.1.3   kuberoot-cfbd5b   <none>           <none>
+web-0       1/1     Running   0          11s   10.200.0.3   kuberoot-9aeba1   <none>           <none>
+
+## 1. no policy
+PASS pod to pod across nodes: got 'web-0'
+PASS ClusterIP Service web: got 'web-0'
+PASS the Service by its DNS name: got 'web-0'
+PASS identity service web-id (10.201.148.133): got 'web-0'
+PASS substrate-selector service eu-substrates: got 'web-0'
+
+## 2. the identity moves to kuberoot-cfbd5b
+PASS web-id keeps its ClusterIP 10.201.148.133
+PASS identity service follows the identity to web-1 on kuberoot-cfbd5b: got 'web-1'
+
+## 3. policy {"jurisdictions":["EU"]} on the identity
+PASS EU client admitted: got 'web-2'
+PASS UK client refused: refused
+
+## nodes
+kuberoot-9aeba1 10.200.0.0/24 {"body":"eyJub2RlIjoia3ViZXJvb3QtOWFlYmExIiwiaWRlbnRpdHkiOiJwaHlzaXM6ZTU0bGY2anFnMnc0cGZ4Z21yYXBlaW12eHBrYTU0eHFyNXRodHZjbTJobXZoZGNnbmJ5bWQ2eSIsImVuZHBvaW50IjoiMTAuMjQ0LjE5LjExNjo1MTgyMCIsInBvZENJRFIiOiIxMC4yMDAuMC4wLzI0IiwiYm94S2V5IjoiYjQ0MzM4YTQ5OTAxMjE2ZDhiYTRiNjJiOTcyMDk1MWEzNWI0NGVkNDEyNWM1YzE3MTdiZDNhYWE3YTk1NzIzMSIsImJveEtleVNpZ25hdHVyZSI6IjBjYTllNDg3M2I4M2I0OGEwZjczOGQxZThiODQ3NGQxYzRjZDdjMGU5NzY3OTVmMzI3MTNkMTMwYzc2N2RmMTUwOTBjMTQ1NWViZjVmYmJiNTY5YjA4NzYxNjZjZjVjN2VlMTAxZTE3N2VhODIzYjQyODgzMzI1ZTFkYWRjMjBkIiwiaXNzdWVkIjoiMjAyNi0xMS0xMFQwMjoxMDo1MloifQ==","signature":"FEA74zvrpljobtgQ0jSbjrF6MdrMsjPKOcdT3E5DkC1pdJdZ0FAVQqP6/Et+9lhvrioo7gmj6MHb3p+wdzMaCg=="}
+kuberoot-cfbd5b 10.200.1.0/24 {"body":"eyJub2RlIjoia3ViZXJvb3QtY2ZiZDViIiwiaWRlbnRpdHkiOiJwaHlzaXM6Y2xjaGh3NTJ1b3doNG1lM3hrd2plZGx5eWFpcHNmd29kdWxpeHdjNXR6ZGNxcGRnNTZ3aG5waSIsImVuZHBvaW50IjoiMTAuMjQ0LjE5LjExOTo1MTgyMCIsInBvZENJRFIiOiIxMC4yMDAuMS4wLzI0IiwiYm94S2V5IjoiNTI5ZmYxNzQ2MGNiMTQwNDBjYzhkYTk3OTM1NDdmODE3ZDlmMDY3NjQ3ZmQyY2UwMjNmMmJkZDY3YzRmN2QzNSIsImJveEtleVNpZ25hdHVyZSI6ImUxMTc1YWZhMGI0Mzc5Zjk3NWU5YTQ5MTE5OTEwMzRmMjYyNTI1MzhhMmEzMjljMGEzYWZlMjRiYjE1YWY2YThkMWM4YjU2N2E3NjU2YTY2NmZmYzA3ZmUzZGRkODVhYjgwNmJiZWNhYjhlOTFhNTI5YzIxNGQ0YzM5OTg4YjA2IiwiaXNzdWVkIjoiMjAyNi0xMS0xMFQwMjoxODo0MloifQ==","signature":"IbkcRzvG9stMXMuPFMKMFwZFrPHsQYiPHcpm/74XP+81TsV1HulPyIkhVCpzWPADS4uuTCrS8XdZkBJtJesHCg=="}
+# 0 failure(s)
+
+## physis-netd on the nodes (node API, nodeservices/physis-netd/log), 2026-11-10T02:21:25Z
+### node API at :50021
+E1110 02:10:46.159978     202 reflector.go:227] "Failed to watch" err="failed to list *v1.Pod: pods is forbidden: User \"system:kube-proxy\" cannot list resource \"pods\" in API group \"\" at the cluster scope" logger="UnhandledError" reflector="k8s.io/client-go@v0.37.1/tools/cache/reflector.go:343"
+E1110 02:10:46.160228     202 reflector.go:227] "Failed to watch" err="failed to list *v1.ServiceAccount: serviceaccounts is forbidden: User \"system:kube-proxy\" cannot list resource \"serviceaccounts\" in API group \"\" at the cluster scope" logger="UnhandledError" reflector="k8s.io/client-go@v0.3
+2026/11/10 02:10:47.371732 node kuberoot-9aeba1 identity physis:e54lf6jqg2w4pfxgmrapeimvxpka54xqr5thtvcm2hmvhdcgnbymd6y
+2026/11/10 02:10:52.291713 wrote /etc/cni/net.d/10-physis.conflist for 10.200.0.0/24
+2026/11/10 02:10:52.291970 tunnel: kernel WireGuard unavailable (operation not supported); using wireguard-go in process
+2026/11/10 02:10:52.293773 tunnel physis-wg: userspace WireGuard
+2026/11/10 02:10:52.319913 rules applied: 0 bindings, 3 service ports, 0 policies
+2026/11/10 02:10:52.320593 tunnel peers: []
+2026/11/10 02:10:54.227403 rules applied: 0 bindings, 5 service ports, 0 policies
+2026/11/10 02:10:54.444273 rules applied: 1 bindings, 5 service ports, 0 policies
+2026/11/10 02:11:30.665863 rules applied: 1 bindings, 5 service ports, 0 policies
+2026/11/10 02:18:42.177266 problem: node kuberoot-cfbd5b: no announcement yet
+2026/11/10 02:18:43.019426 tunnel peers: [kuberoot-cfbd5b=10.244.19.119:51820]
+2026/11/10 02:19:30.972046 rules applied: 2 bindings, 5 service ports, 0 policies
+2026/11/10 02:19:34.881243 rules applied: 3 bindings, 5 service ports, 0 policies
+2026/11/10 02:19:35.960077 rules applied: 4 bindings, 5 service ports, 0 policies
+2026/11/10 02:19:37.336303 rules applied: 4 bindings, 6 service ports, 0 policies
+2026/11/10 02:19:37.868290 rules applied: 4 bindings, 7 service ports, 0 policies
+2026/11/10 02:19:38.422250 rules applied: 4 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:01.998247 rules applied: 4 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:04.143261 rules applied: 3 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:06.800484 rules applied: 4 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:17.910319 rules applied: 4 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:20.045836 rules applied: 3 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:22.243115 rules applied: 4 bindings, 8 service ports, 1 policies
+2026/11/10 02:20:22.468235 rules applied: 4 bindings, 8 service ports, 1 policies
+2026/11/10 02:20:42.827416 rules applied: 4 bindings, 8 service ports, 1 policies
+2026/11/10 02:20:44.902305 rules applied: 1 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:48.193840 rules applied: 1 bindings, 5 service ports, 0 policies
+### node API at :50022
+E1110 02:18:11.329301     195 reflector.go:227] "Failed to watch" err="failed to list *v1.ServiceAccount: serviceaccounts is forbidden: User \"system:kube-proxy\" cannot list resource \"serviceaccounts\" in API group \"\" at the cluster scope" logger="UnhandledError" reflector="k8s.io/client-go@v0.3
+E1110 02:18:11.332120     195 reflector.go:227] "Failed to watch" err="failed to list *v1.Pod: pods is forbidden: User \"system:kube-proxy\" cannot list resource \"pods\" in API group \"\" at the cluster scope" logger="UnhandledError" reflector="k8s.io/client-go@v0.37.1/tools/cache/reflector.go:343"
+2026/11/10 02:18:12.929718 node kuberoot-cfbd5b identity physis:clchhw52uowh4me3xkwjedlyyaipsfwodulixwc5tzdcqpdg56whnpi
+2026/11/10 02:18:17.472695 wrote /etc/cni/net.d/10-physis.conflist for 10.200.0.0/24
+2026/11/10 02:18:17.472912 tunnel: kernel WireGuard unavailable (operation not supported); using wireguard-go in process
+2026/11/10 02:18:17.474226 tunnel physis-wg: userspace WireGuard
+2026/11/10 02:18:17.494278 rules applied: 0 bindings, 3 service ports, 0 policies
+2026/11/10 02:18:17.494674 tunnel peers: []
+2026/11/10 02:18:19.456804 rules applied: 0 bindings, 5 service ports, 0 policies
+2026/11/10 02:18:19.675706 rules applied: 1 bindings, 5 service ports, 0 policies
+2026/11/10 02:18:42.803061 node kuberoot-cfbd5b identity physis:clchhw52uowh4me3xkwjedlyyaipsfwodulixwc5tzdcqpdg56whnpi
+2026/11/10 02:18:42.807707 wrote /etc/cni/net.d/10-physis.conflist for 10.200.1.0/24
+2026/11/10 02:18:42.808157 tunnel: kernel WireGuard unavailable (operation not supported); using wireguard-go in process
+2026/11/10 02:18:42.810594 tunnel physis-wg: userspace WireGuard
+2026/11/10 02:18:42.831643 rules applied: 1 bindings, 5 service ports, 0 policies
+2026/11/10 02:18:42.833212 tunnel peers: [kuberoot-9aeba1=10.244.19.116:51820]
+2026/11/10 02:19:32.825485 rules applied: 2 bindings, 5 service ports, 0 policies
+2026/11/10 02:19:33.050624 rules applied: 3 bindings, 5 service ports, 0 policies
+2026/11/10 02:19:33.795692 rules applied: 3 bindings, 5 service ports, 0 policies
+2026/11/10 02:19:35.764565 rules applied: 4 bindings, 5 service ports, 0 policies
+2026/11/10 02:19:37.346685 rules applied: 4 bindings, 6 service ports, 0 policies
+2026/11/10 02:19:37.880725 rules applied: 4 bindings, 7 service ports, 0 policies
+2026/11/10 02:19:38.423259 rules applied: 4 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:02.011669 rules applied: 4 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:04.149676 rules applied: 3 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:06.705792 rules applied: 4 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:06.930655 rules applied: 4 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:17.922765 rules applied: 4 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:20.055044 rules applied: 3 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:22.465733 rules applied: 4 bindings, 8 service ports, 1 policies
+2026/11/10 02:20:42.839767 rules applied: 4 bindings, 8 service ports, 1 policies
+2026/11/10 02:20:44.910495 rules applied: 1 bindings, 8 service ports, 0 policies
+2026/11/10 02:20:48.206307 rules applied: 1 bindings, 5 service ports, 0 policies

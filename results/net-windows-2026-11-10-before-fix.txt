@@ -1,0 +1,130 @@
+# windows, 2026-11-10T00:57:33Z, image localhost:5001/physis:net-1794270121
+NAME              STATUS   ROLES           AGE   VERSION   INTERNAL-IP     EXTERNAL-IP   OS-IMAGE                    KERNEL-VERSION             CONTAINER-RUNTIME
+kuberoot-0e556e   Ready    <none>          43m   v1.37.1   10.244.16.241   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-7a7463   Ready    <none>          43m   v1.37.1   10.244.17.1     <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-be113c   Ready    control-plane   46m   v1.37.1   10.244.16.240   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+kuberoot-fc6aaf   Ready    <none>          44m   v1.37.1   10.244.16.239   <none>        kuberoot 0.1.0-dev (edge)   6.18.55-kuberoot (amd64)   containerd://2.4.1
+## 1. the link de-fr carries data only in [2026-11-10T00:59:05Z, 2026-11-10T01:00:06Z): a move planned now waits for it
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig patch link de-fr --type merge -p '{"spec":{"windows":[{"start":"2026-11-10T00:59:05Z","end":"2026-11-10T01:00:06Z"}]}}'
+link.physis.kuberoot.dev/de-fr patched
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig get link de-fr -o jsonpath='{.spec}{"\n"}'
+{"bytesPerSecond":1250000000,"from":"DE","jPerByte":0.00000477,"latencySeconds":0.01,"pathJurisdictions":["EU"],"source":"ref:aslan2018 (0.06 kWh/GB in 2015, halving every two years, extrapolated to 2026); bandwidth and latency: assumption","to":"FR","windows":[{"end":"2026-11-10T01:00:06Z","start":"2026-11-10T00:59:05Z"}]}
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-move get problem win-1-1757 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; p=s["plan"]; print("phase", s["phase"], "work start", p["start"]); print(json.dumps(p.get("move"), indent=1))'
+phase Planned work start 2026-11-10T00:59:39Z
+{
+ "bytes": 67108864,
+ "digest": "sha256:b61f1a285bd4bb9d44cd4025f1b9a8184054dc1e4f77e2b730f3b4c8a7a294c9",
+ "from": "physis:qar2b6q6cjaixy3vvx7gqq4gounj23woaghahhn7hdhrphxyqxbji4y",
+ "fromSubstrate": "win-1",
+ "joules": 320.10928128,
+ "link": "de-fr",
+ "modelSeconds": 0.0636870912,
+ "note": "link de-fr is scheduled: the move uses 1 window(s) [00:59:05-01:00:06Z] and arrives 2026-11-10T00:59:39Z",
+ "seconds": 34.350483050268046,
+ "start": "2026-11-10T00:59:05Z",
+ "to": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+ "toSubstrate": "cpu-fr",
+ "waitSeconds": 50.219465009731955,
+ "windows": [
+  {
+   "end": "2026-11-10T01:00:06Z",
+   "start": "2026-11-10T00:59:05Z"
+  }
+ ]
+}
+$ wait_phase net-move win-1-1757 'Succeeded|Failed|Rejected' 600
+Succeeded
+$ receipt net-move win-1-1757 | python3 -c 'import json,sys; r=json.load(sys.stdin); print(json.dumps({k:r.get(k) for k in ("substrate","started","finished","move")}, indent=1))'
+{
+ "substrate": "cpu-fr",
+ "started": "2026-11-10T00:59:39.000385897Z",
+ "finished": "2026-11-10T00:59:39.000557064Z",
+ "move": {
+  "bytes": 67108864,
+  "digest": "sha256:b61f1a285bd4bb9d44cd4025f1b9a8184054dc1e4f77e2b730f3b4c8a7a294c9",
+  "from": "physis:qar2b6q6cjaixy3vvx7gqq4gounj23woaghahhn7hdhrphxyqxbji4y",
+  "link": "de-fr",
+  "seconds": 15.173304414,
+  "started": "2026-11-10T00:59:05.069239392Z",
+  "to": "physis:zj6eacbcvb5pnfqt5qu26tr4v3r6zm6pgiderr5ifce7yg2osv2pvci",
+  "via": "quic"
+ }
+}
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs deploy/agent-cpu-fr | grep -E 'win-1-1757|window' | cut -c1-260
+Defaulted container "agent" out of: agent, data (init)
+2026/11/10 00:59:20 net-move/win-1-1757: moved 67108864 bytes of sha256:b61f1a285bd4bb9d44cd4025f1b9a8184054dc1e4f77e2b730f3b4c8a7a294c9 from physis:qar2b6q6cjai in 15.2s via quic (256 of 256 chunks, 0 resumed, after 0 failed holders)
+2026/11/10 00:59:39 net-move/win-1-1757 done: exact-fp/fp64 quality 1.0000, device 0.000185s 0.00112J, host CPU 0.000185s
+## 2. two windows of 8 s, [2026-11-10T01:00:23Z, 2026-11-10T01:00:31Z) and [2026-11-10T01:01:03Z, 2026-11-10T01:01:11Z): a move longer than one is split across both
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig patch link de-fr --type merge -p '{"spec":{"windows":[{"start":"2026-11-10T01:00:23Z","end":"2026-11-10T01:00:31Z"},{"start":"2026-11-10T01:01:03Z","end":"2026-11-10T01:01:11Z"}]}}'
+link.physis.kuberoot.dev/de-fr patched
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-move get problem win-2-1757 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; p=s.get("plan") or {}; print("phase", s["phase"], "work start", p.get("start"), s.get("message")); print(json.dumps(p.get("move"), indent=1))'
+phase Rejected work start None no way to reach quality 0.800 by 2026-11-10T01:14:51Z within the budget on the 25 live substrates
+null
+$ wait_phase net-move win-2-1757 'Succeeded|Failed|Rejected' 600
+Rejected
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-move get problem win-2-1757 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(json.dumps({k:s.get(k) for k in ("phase","claimedBy","replans","reasonCodes","moveFailures","message")}, indent=1))'
+{
+ "phase": "Rejected",
+ "claimedBy": null,
+ "replans": null,
+ "reasonCodes": [
+  "ZoneNotAllowed",
+  "NoContact"
+ ],
+ "moveFailures": null,
+ "message": "no way to reach quality 0.800 by 2026-11-10T01:14:51Z within the budget on the 25 live substrates"
+}
+$ receipt net-move win-2-1757 | python3 -c 'import json,sys; r=json.load(sys.stdin); print(json.dumps({k:r.get(k) for k in ("substrate","started","finished","move")}, indent=1))'
+error: resource name may not be empty
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import json,sys; print(json.dumps(json.load(sys.stdin)["spec"], indent=1))
+                                      ~~~~~~~~~^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/json/__init__.py", line 306, in load
+    return loads(fp.read(),
+        cls=cls, object_hook=object_hook,
+        parse_float=parse_float, parse_int=parse_int,
+        parse_constant=parse_constant, object_pairs_hook=object_pairs_hook,
+        array_hook=array_hook, **kw)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/json/__init__.py", line 371, in loads
+    return _default_decoder.decode(s)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/json/decoder.py", line 358, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/json/decoder.py", line 376, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import json,sys; r=json.load(sys.stdin); print(json.dumps({k:r.get(k) for k in ("substrate","started","finished","move")}, indent=1))
+                       ~~~~~~~~~^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/json/__init__.py", line 306, in load
+    return loads(fp.read(),
+        cls=cls, object_hook=object_hook,
+        parse_float=parse_float, parse_int=parse_int,
+        parse_constant=parse_constant, object_pairs_hook=object_pairs_hook,
+        array_hook=array_hook, **kw)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/json/__init__.py", line 371, in loads
+    return _default_decoder.decode(s)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/json/decoder.py", line 358, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/json/decoder.py", line 376, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n physis-system logs deploy/agent-cpu-fr | grep -E 'win-2-1757|window' | cut -c1-260
+Defaulted container "agent" out of: agent, data (init)
+## 3. a disruption: the link closed until further notice; a move over it is refused with NoContact
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig patch link de-fr --type merge -p '{"spec":{"windows":null,"disrupted":{"since":"2026-11-10T00:59:53Z","reason":"stand: fibre cut"}}}'
+link.physis.kuberoot.dev/de-fr patched
+$ wait_phase net-move win-3-1757 'Succeeded|Failed|Rejected' 60
+Rejected
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig -n net-move get problem win-3-1757 -o json | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(s["phase"], s.get("claimedBy"), s.get("reasonCodes")); [print(" ", r) for r in (s.get("reasons") or []) if "de-fr" in r]'
+Rejected None ['ZoneNotAllowed', 'NoContact']
+  cpu-fr: link de-fr: the link is disrupted (stand: fibre cut) before the deadline 2026-11-10T01:15:36Z
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig patch link de-fr --type merge -p '{"spec":{"windows":null,"disrupted":null}}'
+link.physis.kuberoot.dev/de-fr patched
+$ kubectl --kubeconfig out/workshop/cluster.kubeconfig get link de-fr -o jsonpath='{.spec}{"\n"}'
+{"bytesPerSecond":1250000000,"from":"DE","jPerByte":0.00000477,"latencySeconds":0.01,"pathJurisdictions":["EU"],"source":"ref:aslan2018 (0.06 kWh/GB in 2015, halving every two years, extrapolated to 2026); bandwidth and latency: assumption","to":"FR"}

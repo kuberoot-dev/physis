@@ -9,7 +9,9 @@
 // the API server is back (P8).
 //
 // With -listen, the agent also serves named objects to other substrates
-// addressed by identity (package identity, docs/network.md).
+// addressed by identity, and with -relay it does the same through sealed
+// messages kept in the API server, and takes bundles left for it there
+// (packages identity and relay, docs/network.md).
 package main
 
 import (
@@ -34,9 +36,11 @@ import (
 	"github.com/kuberoot-dev/physis/pkg/device"
 	"github.com/kuberoot-dev/physis/pkg/devicelink"
 	"github.com/kuberoot-dev/physis/pkg/grid"
+	"github.com/kuberoot-dev/physis/pkg/identity"
 	"github.com/kuberoot-dev/physis/pkg/instances"
 	"github.com/kuberoot-dev/physis/pkg/kube"
 	"github.com/kuberoot-dev/physis/pkg/learn"
+	"github.com/kuberoot-dev/physis/pkg/locate"
 	"github.com/kuberoot-dev/physis/pkg/plan"
 	"github.com/kuberoot-dev/physis/pkg/receipt"
 	"github.com/kuberoot-dev/physis/pkg/run"
@@ -76,6 +80,21 @@ type agent struct {
 	cut    time.Time // simulated partition: no API calls before this
 	// endpoints of the identity, published with every heartbeat.
 	endpoints []v1.Endpoint
+	// box key of the identity and its signature, published likewise.
+	boxKey, boxKeySig string
+	// priv is the identity key when it is in the agent (not in a device
+	// core); moves of spec.data fetch with it.
+	priv ed25519.PrivateKey
+	// fetchBackoff is the pause between attempts of a move (0: default).
+	fetchBackoff time.Duration
+	// loc judges location attestations (-require-attested, -anchor).
+	loc *locate.Source
+	// relayWait bounds a stall of a move through the mailbox (0: default).
+	relayWait time.Duration
+	// returning are the senders of results moved back and not yet
+	// acknowledged.
+	returning []*identity.Server
+	agentIdentities
 }
 
 // pending is a finished run whose report has not reached the API server.
@@ -129,20 +148,33 @@ func main() {
 			seq, head = cur.Status.ChainSeq, cur.Status.ChainHead
 		}
 		a.signer = receipt.NewSigner(priv, seq, head)
+		a.priv = priv
+		a.startPrekeys(priv)
 		if *fetchAddr != "" {
 			if err := a.fetchOnce(ctx, priv); err != nil {
 				log.Fatal(err)
 			}
 			return
 		}
-		if *listen != "" {
-			a.endpoints = a.serveIdentity(priv)
+		if *sendAddr != "" {
+			if err := a.sendOnce(ctx, priv); err != nil {
+				log.Fatal(err)
+			}
+			return
 		}
+		// The box key is published whenever the key is in the agent, so
+		// that relayed answers and bundles can be sealed to this identity
+		// even when it serves nothing itself.
+		a.startSVID(ctx, priv)
+		a.boxKey, a.boxKeySig = identity.PublishBoxKey(priv)
+		a.endpoints = a.serveIdentity(priv)
+		a.startAnchor(priv)
 	}
-	if *deviceCmd != "" && (*listen != "" || *fetchAddr != "") {
+	if *deviceCmd != "" && (*listen != "" || *fetchAddr != "" || *relayOn || *sendAddr != "" || *anchorOn) {
 		// The identity's key stays inside the device core; serving the
-		// identity over TLS from the agent would need it outside.
-		log.Fatal("-listen and -fetch need the key in the agent; they do not combine with -device")
+		// identity over TLS or opening sealed messages in the agent would
+		// need it outside.
+		log.Fatal("-listen, -relay, -fetch, -send and -anchor need the key in the agent; they do not combine with -device")
 	}
 	a.loadOutbox()
 	go a.refreshGrid()
@@ -247,6 +279,7 @@ func (a *agent) tick(ctx context.Context) {
 	}
 	a.heartbeat(ctx)
 	a.flush(ctx)
+	a.pumpReturns(ctx)
 	probs, err := a.c.ListProblems(ctx)
 	if err != nil {
 		log.Printf("list problems: %v", err)
@@ -254,7 +287,7 @@ func (a *agent) tick(ctx context.Context) {
 	}
 	now := time.Now().UTC()
 	for _, p := range probs {
-		if p.Status.Phase != v1.PhasePlanned || p.Spec.DryRun || p.Status.Plan == nil || p.Status.Plan.Substrate != *name || p.Status.Plan.Start.After(now) {
+		if p.Status.Phase != v1.PhasePlanned || p.Spec.DryRun || p.Status.Plan == nil || p.Status.Plan.Substrate != *name || claimAt(&p.Status).After(now) {
 			continue
 		}
 		select {
@@ -282,7 +315,9 @@ func (a *agent) tick(ctx context.Context) {
 func (a *agent) heartbeat(ctx context.Context) {
 	seq, head := a.signer.Head()
 	s := &kube.Substrate{Spec: v1.SubstrateSpec{Physics: *physics, Zone: *zone, Operator: *operator, Jurisdiction: *jurisdiction, Emulated: a.model.Emulated, Slots: *slots, Model: params(a.model)},
-		Status: v1.SubstrateStatus{Agent: hostname(), Heartbeat: time.Now().UTC(), PublicKey: a.signer.PublicKey(), ChainSeq: seq, ChainHead: head, Running: len(a.sem), Endpoints: a.endpoints}}
+		Status: v1.SubstrateStatus{Agent: hostname(), Heartbeat: time.Now().UTC(), PublicKey: a.signer.PublicKey(), ChainSeq: seq, ChainHead: head, Running: len(a.sem), Endpoints: a.endpoints,
+			BoxKey: a.boxKey, BoxKeySignature: a.boxKeySig, Holds: a.holds(),
+			Prekeys: a.publishedPrekeys()}}
 	s.Meta.Name = *name
 	if cur, err := a.c.GetSubstrate(ctx, *name); err == nil {
 		s.Meta = cur.Meta
@@ -324,9 +359,29 @@ func hostname() string { h, _ := os.Hostname(); return h }
 
 func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 	pl := p.Status.Plan
-	in, err := a.loader.Load(p.Spec.Instance, a.best)
-	if err != nil {
-		a.fail(ctx, p, err)
+	// Who asked, before anything moves or runs (identities.go).
+	wl, ok := a.checkSubmission(ctx, p)
+	if !ok {
+		return
+	}
+	defer a.workloadSVID(ctx, p)()
+	// The data first: a problem that names its dataset by content is
+	// computed only on bytes that match the digest, moved here if the plan
+	// says so. A failed move returns the work to the pool.
+	var data *dataset
+	var moved *receipt.Move
+	if p.Spec.Data != nil {
+		var err error
+		if data, moved, err = a.obtainData(ctx, p); err != nil {
+			a.returnToPool(ctx, p, err)
+			return
+		}
+		if err := waitUntil(ctx, pl.Start); err != nil {
+			return
+		}
+	}
+	in, ok := a.load(ctx, p, data)
+	if !ok {
 		return
 	}
 	started := time.Now().UTC()
@@ -337,6 +392,7 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 	// one step within the same algorithm and records that it did.
 	effort := a.localEffort(pl.Algorithm, pl.Effort, p.Spec.Quality, p.Spec.Confidence, in)
 	var res *run.Result
+	var err error
 	if a.link != nil {
 		res, err = a.runOnDevice(p.Spec.Instance, pl.Algorithm, effort, seed)
 	} else {
@@ -358,6 +414,10 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 			time.Sleep(d)
 		}
 	}
+	var back *receipt.Move
+	if pl.Return != nil {
+		back = a.returnResult(ctx, p, res.Output, res.ResultDigest)
+	}
 	finished := time.Now().UTC()
 	// Before taking a.mu below: observe takes it too.
 	a.observe(pl.Algorithm, effort, in, res.Quality)
@@ -366,7 +426,12 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 		Substrate: *name, Physics: *physics, Emulated: a.model.Emulated, Zone: *zone,
 		ResultDigest: res.ResultDigest, Quality: res.Quality, Value: res.Value,
 		Started: started, Finished: finished, SpinUpdates: res.Ops.SpinUpdates, MACs: res.Ops.MACs,
-		DeviceSeconds: res.Device.Seconds, DeviceJoules: res.Device.Joules, HostCPUSeconds: res.HostCPUSeconds, EnergySource: "model"}
+		DeviceSeconds: res.Device.Seconds, DeviceJoules: res.Device.Joules, HostCPUSeconds: res.HostCPUSeconds, EnergySource: "model",
+		Move: moved, Return: back}
+	if p.Spec.Data != nil {
+		r.DataDigest = p.Spec.Data.Digest
+	}
+	bindWorkload(&r, p, wl)
 	a.mu.Lock()
 	if s := a.grid; s != nil {
 		d := time.Duration(res.Device.Seconds * float64(time.Second))
@@ -379,6 +444,12 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 	a.signer.Sign(&r)
 	pend := pending{Namespace: p.Meta.Namespace, Problem: p.Meta.Name, Receipt: r,
 		Result: v1.Result{Quality: res.Quality, Value: res.Value, ResultDigest: res.ResultDigest, Receipt: receiptName(p.Meta.Name, r.Seq), DeviceJoules: res.Device.Joules, GCO2: r.GCO2, Effort: effortIfChanged(effort, pl.Effort)}}
+	if moved != nil {
+		pend.Result.MoveBytes, pend.Result.MoveSeconds, pend.Result.MoveVia, pend.Result.MoveLink = moved.Bytes, moved.Seconds, moved.Via, moved.Link
+	}
+	if back != nil {
+		pend.Result.ReturnedTo, pend.Result.ReturnDelivered = back.To, !back.Pending
+	}
 	a.outbox = append(a.outbox, pend)
 	a.saveOutboxLocked()
 	a.mu.Unlock()

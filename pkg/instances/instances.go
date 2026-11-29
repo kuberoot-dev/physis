@@ -4,7 +4,9 @@
 package instances
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"path/filepath"
 	"sync"
 
@@ -47,6 +49,40 @@ type Loader struct {
 	res *solve.Reservoir
 	m   *problem.Linear
 	tes *problem.Dataset
+}
+
+// LoadData returns a runnable instance; data, when not nil, is the
+// problem's dataset, already checked against its digest. A Gset instance
+// is then read from those bytes rather than from the data directory, so
+// the computation runs on exactly the content the problem named. Other
+// instances are generated or bundled, and data does not change them.
+func (l *Loader) LoadData(ref v1.InstanceRef, data []byte, bestFound map[string]float64) (*run.Instance, error) {
+	if data == nil {
+		return l.Load(ref, bestFound)
+	}
+	return l.LoadReader(ref, bytes.NewReader(data), bestFound)
+}
+
+// LoadReader is LoadData on a stream: the dataset is read as the parser
+// needs it and never held whole, so a dataset larger than memory costs
+// only what the instance itself takes. r is not read for instances that
+// are generated or bundled.
+func (l *Loader) LoadReader(ref v1.InstanceRef, r io.Reader, bestFound map[string]float64) (*run.Instance, error) {
+	if r == nil || ref.Gset == "" {
+		return l.Load(ref, bestFound)
+	}
+	g, err := problem.ReadGset(ref.Gset, r)
+	if err != nil {
+		return nil, fmt.Errorf("spec.data as Gset %s: %w", ref.Gset, err)
+	}
+	in := &run.Instance{Graph: g, Reference: problem.GsetBestKnown[ref.Gset]}
+	if in.Reference == 0 {
+		in.Reference = bestFound[ref.Gset]
+	}
+	if in.Reference == 0 {
+		return nil, fmt.Errorf("no reference cut for %s", ref.Gset)
+	}
+	return in, nil
 }
 
 // Load returns a runnable instance. References follow the calibration's

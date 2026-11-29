@@ -17,7 +17,7 @@ spec:
       from: [chart]
   package:
     provides: [physis]
-    crds: [substrates.physis.kuberoot.dev, problems.physis.kuberoot.dev, receipts.physis.kuberoot.dev, mandates.physis.kuberoot.dev]
+    crds: [substrates.physis.kuberoot.dev, problems.physis.kuberoot.dev, receipts.physis.kuberoot.dev, mandates.physis.kuberoot.dev, messages.physis.kuberoot.dev]
     images:   # pinned by digest at release
       - ghcr.io/kuberoot-dev/physis:0.1.0
       - docker.io/library/busybox:1.37

@@ -53,10 +53,90 @@ type Request struct {
 	Zones      []string  `json:"zones,omitempty"` // allowed zones; empty = any
 	// Jurisdictions under which the operator of a substrate may fall;
 	// empty = any. Sovereignty is a constraint, not a preference (P11).
-	Jurisdictions []string      `json:"jurisdictions,omitempty"`
-	DataZone      string        `json:"dataZone,omitempty"`
-	DataBytes     float64       `json:"dataBytes,omitempty"`
-	Pin           *PinAlgorithm `json:"pin,omitempty"` // fix algorithm/physics (baselines, tests)
+	Jurisdictions []string `json:"jurisdictions,omitempty"`
+	DataZone      string   `json:"dataZone,omitempty"`
+	DataBytes     float64  `json:"dataBytes,omitempty"`
+	// Data is the input dataset named by its content and held by an
+	// identity. When set it replaces DataZone and DataBytes: the data is
+	// in the holder's zone, and every candidate on another substrate
+	// carries a move step from the holder.
+	Data *Data `json:"data,omitempty"`
+	// Return, when set, moves the result back after the work, as a
+	// priced step of the plan.
+	Return *Return       `json:"return,omitempty"`
+	Pin    *PinAlgorithm `json:"pin,omitempty"` // fix algorithm/physics (baselines, tests)
+	// RequireAttested admits only substrates whose declared zone and
+	// jurisdiction are attested by delay measurements (package locate).
+	RequireAttested bool `json:"requireAttested,omitempty"`
+}
+
+// Data is a content-addressed dataset and the substrate that holds it.
+type Data struct {
+	Digest string  `json:"digest"`
+	Bytes  float64 `json:"bytes"`
+	// Holder is the identity address of the substrate holding the data,
+	// HolderSubstrate its name and Zone its zone.
+	Holder          string `json:"holder"`
+	HolderSubstrate string `json:"holderSubstrate"`
+	Zone            string `json:"zone"`
+	// Jurisdictions the data may be sent to, as the holder's policy states
+	// them; empty means the request's jurisdictions. The receiver's operator
+	// and every jurisdiction of the path must be among them, which is the
+	// rule the holder applies when it serves the data (identity.AllowSend).
+	Jurisdictions []string `json:"jurisdictions,omitempty"`
+	// Holders are every substrate holding the data (replicas), the one
+	// above among them; empty means that one alone.
+	Holders []Holder `json:"holders,omitempty"`
+	// Resumable says a move of the data can stop and continue where it
+	// stopped (a ranged fetch from a direct endpoint), so over a scheduled
+	// link it may be split across windows; otherwise it needs one window
+	// for all of it.
+	Resumable bool `json:"resumable,omitempty"`
+}
+
+// Move is the step of a plan that brings the data to the substrate: the
+// destination fetches it from the holder by identity, checks its digest,
+// and only then computes.
+type Move struct {
+	// From and To are identity addresses; the substrates are named for
+	// people and logs.
+	From          string `json:"from"`
+	FromSubstrate string `json:"fromSubstrate"`
+	To            string `json:"to"`
+	ToSubstrate   string `json:"toSubstrate"`
+	Digest        string `json:"digest"`
+	// Link is the declared link used, empty when none is declared.
+	Link    string  `json:"link,omitempty"`
+	Bytes   float64 `json:"bytes"`
+	Joules  float64 `json:"joules"`
+	Seconds float64 `json:"seconds"`
+	// ModelSeconds is the link's raw prediction, before any learned
+	// correction: the feedback loop compares measured moves with it.
+	ModelSeconds float64 `json:"modelSeconds,omitempty"`
+	// Start is the earliest time the move begins. It is chosen so that the
+	// data arrives when the work is planned to start, and is never before
+	// the time of planning.
+	Start time.Time `json:"start"`
+	// Fallbacks are the other holders the destination may fetch from,
+	// cheapest first, when the move from From fails.
+	Fallbacks []Source `json:"fallbacks,omitempty"`
+	// Windows are the link's contact windows the move uses when the link
+	// is scheduled, each from when the move may run in it to its end; the
+	// move runs only inside them. Empty for an unscheduled link.
+	Windows []Segment `json:"windows,omitempty"`
+	// WaitSeconds is how long the data waits for windows on top of the
+	// moving time; Note says which windows, for people.
+	WaitSeconds float64 `json:"waitSeconds,omitempty"`
+	Note        string  `json:"note,omitempty"`
+}
+
+// LinkKey names a link in the learned corrections; empty for an undeclared
+// path, which has no speed to correct.
+func LinkKey(link string) string {
+	if link == "" {
+		return ""
+	}
+	return "link:" + link
 }
 
 // PinAlgorithm restricts the search.
@@ -81,6 +161,14 @@ type Substrate struct {
 	// everything from now until it ends.
 	Reserved []Interval `json:"-"`
 	Slots    int        `json:"-"`
+	// Identity is the substrate's identity address (package identity), the
+	// destination of a move; empty when it has none.
+	Identity string `json:"identity,omitempty"`
+	// Attested says the substrate's declared zone and jurisdiction are
+	// attested now (package locate); NotAttested says why not, for the
+	// reason given when a request requires it.
+	Attested    bool   `json:"attested,omitempty"`
+	NotAttested string `json:"-"`
 }
 
 // Link is a network path between two zones (or within one, From == To).
@@ -91,6 +179,10 @@ type Link struct {
 	LatencySeconds float64  `json:"latencySeconds"`
 	BytesPerSecond float64  `json:"bytesPerSecond"`
 	Jurisdictions  []string `json:"pathJurisdictions"`
+	// Windows are the link's contact plan (window.go): when it carries
+	// data. Empty means always, outside a disruption.
+	Windows   []Window    `json:"windows,omitempty"`
+	Disrupted *Disruption `json:"disrupted,omitempty"`
 }
 
 // route finds the link for moving data from one zone to another; links are
@@ -218,6 +310,14 @@ type Candidate struct {
 	Link        string  `json:"link,omitempty"`
 	MoveJoules  float64 `json:"moveJoules,omitempty"`
 	MoveSeconds float64 `json:"moveSeconds,omitempty"`
+	// Move is the data movement step, present when the request names its
+	// data by content and the substrate is not the holder.
+	Move *Move `json:"move,omitempty"`
+	// Return is the step that moves the result back, when the request
+	// asks for it and the receiver is another substrate. Its energy is in
+	// Joules, and the work must finish early enough for it to arrive by
+	// the deadline.
+	Return *Move `json:"return,omitempty"`
 }
 
 // Finish is when the run is predicted to end.
@@ -293,6 +393,14 @@ func Plan(env *Env, r *Request) (*Decision, error) {
 			reject(reason.JurisdictionNotAllowed, "%s: operator jurisdiction %q not allowed", s.Name, s.Jurisdiction)
 			continue
 		}
+		if r.RequireAttested && !s.Attested {
+			why := s.NotAttested
+			if why == "" {
+				why = "no attestation"
+			}
+			reject(reason.LocationNotAttested, "%s: location not attested: %s", s.Name, why)
+			continue
+		}
 		if !pinned(r, s.Model.Physics) {
 			continue
 		}
@@ -322,31 +430,38 @@ func Plan(env *Env, r *Request) (*Decision, error) {
 				// Moving data costs energy in the networks between the zones;
 				// it is charged at the mean intensity of source and
 				// destination, not at the destination's alone.
-				var moveJ, moveS float64
+				mv, ok := env.move(r, s, reject)
+				if !ok {
+					continue
+				}
+				back, ok := env.ret(r, s, mv, reject)
+				if !ok {
+					continue
+				}
+				var backSrc *grid.Series
+				if back.step && back.holder.Zone != s.Zone && back.joules > 0 {
+					backSrc, _ = env.Grid.Zone(back.holder.Zone)
+				}
+				backDur := time.Duration(back.seconds * float64(time.Second))
+				moveJ, moveS, link := mv.joules, mv.seconds, mv.link
 				var src *grid.Series
-				var link Link
-				if r.DataBytes > 0 {
-					l, ok := env.route(r.DataZone, s.Zone)
-					if !ok {
-						reject(reason.NoLink, "%s: no link from %s to %s", s.Name, r.DataZone, s.Zone)
-						continue
-					}
-					if bad := l.Forbidden(r.Jurisdictions); bad != "" {
-						reject(reason.JurisdictionNotAllowed, "%s: the path %s crosses jurisdiction %s", s.Name, l.Name, bad)
-						continue
-					}
-					link = l
-					moveJ = r.DataBytes * l.JPerByte
-					if l.BytesPerSecond > 0 {
-						moveS = r.DataBytes/l.BytesPerSecond + l.LatencySeconds
-					}
-					if r.DataZone != "" && r.DataZone != s.Zone {
-						src, _ = env.Grid.Zone(r.DataZone)
-					}
+				if mv.from != "" && mv.from != s.Zone && moveJ > 0 {
+					src, _ = env.Grid.Zone(mv.from)
 				}
 				dur := time.Duration(secs * float64(time.Second))
-				// The work cannot start before its data has arrived.
+				// The work cannot start before its data has arrived. Over a
+				// scheduled link the data moves only inside its windows, at
+				// the first ones that carry it.
 				earliest := env.Now.Add(time.Duration(moveS * float64(time.Second)))
+				var win *windowed
+				if mv.moves && link.Scheduled() {
+					w, ok := schedule(link, env.Now, r.Deadline, moveS, link.LatencySeconds, mv.resumable)
+					if !ok {
+						reject(reason.NoContact, "%s: %s", s.Name, w.note)
+						continue
+					}
+					win, earliest = &w, w.arrival
+				}
 				if s.BusyUntil.After(earliest) {
 					earliest = s.BusyUntil
 				}
@@ -363,7 +478,24 @@ func Plan(env *Env, r *Request) (*Decision, error) {
 					}
 					avail := s.Model.AvailableAt(float64(st.Unix()), secs)
 					st = time.Unix(int64(math.Ceil(avail)), 0).UTC()
-					if st.Add(dur).After(r.Deadline) {
+					// A result going back over a scheduled link waits for its
+					// window too; the deadline is for its arrival.
+					var backWin *windowed
+					finish := st.Add(dur + backDur)
+					if back.step && back.link.Scheduled() {
+						w, ok := schedule(back.link, st.Add(dur), r.Deadline, back.seconds, back.link.LatencySeconds, false)
+						if !ok {
+							reject(reason.NoContact, "%s %s/%s: the result cannot go back: %s", s.Name, a.Name, e.Name, w.note)
+							continue
+						}
+						backWin, finish = &w, w.arrival
+					}
+					if finish.After(r.Deadline) {
+						if win != nil && !env.Now.Add(time.Duration(moveS*float64(time.Second))+dur+backDur).After(r.Deadline) {
+							// In time but for the wait: the window opens too late.
+							reject(reason.NoContact, "%s %s/%s: %s, then the work finishes after the deadline", s.Name, a.Name, e.Name, win.note)
+							continue
+						}
 						reject(reason.DeadlineTooShort, "%s %s/%s: finishes after deadline", s.Name, a.Name, e.Name)
 						continue
 					}
@@ -378,8 +510,16 @@ func Plan(env *Env, r *Request) (*Decision, error) {
 					if src != nil {
 						moveCI = (ci + ciAt(src)) / 2
 					}
-					kwh := (joules + moveJ) / 3.6e6
-					gco2 := joules/3.6e6*ci + moveJ/3.6e6*moveCI
+					backCI := ci
+					if backSrc != nil {
+						at := backSrc.CarbonForecast(env.Now, st.Add(dur), backDur)
+						if env.UseActuals {
+							at = backSrc.CarbonActual(st.Add(dur), backDur)
+						}
+						backCI = (ci + at) / 2
+					}
+					kwh := (joules + moveJ + back.joules) / 3.6e6
+					gco2 := joules/3.6e6*ci + moveJ/3.6e6*moveCI + back.joules/3.6e6*backCI
 					price := series.PriceAt(st, dur)
 					// Unknown price stays NaN: it cannot be minimised, and a
 					// zone without a published price must not look free.
@@ -388,8 +528,29 @@ func Plan(env *Env, r *Request) (*Decision, error) {
 						eur = kwh / 1000 * price
 					}
 					c := Candidate{Substrate: s.Name, Zone: s.Zone, Physics: s.Model.Physics, Algorithm: a.Name, Effort: e.Name,
-						Start: st, Seconds: secs, Joules: joules + moveJ, GCO2: gco2, EUR: eur, PQuality: pq, QualityN: n, CI: ci,
+						Start: st, Seconds: secs, Joules: joules + moveJ + back.joules, GCO2: gco2, EUR: eur, PQuality: pq, QualityN: n, CI: ci,
 						ModelSeconds: cost.Seconds, ModelJoules: cost.Joules, MoveJoules: moveJ, MoveSeconds: moveS, Link: link.Name}
+					if mv.step {
+						ms := st.Add(-time.Duration(moveS * float64(time.Second)))
+						if ms.Before(env.Now) {
+							ms = env.Now
+						}
+						c.Move = &Move{From: mv.holder.Identity, FromSubstrate: mv.holder.Substrate, To: s.Identity, ToSubstrate: s.Name,
+							Digest: r.Data.Digest, Link: link.Name, Bytes: r.Data.Bytes, Joules: moveJ, Seconds: moveS, ModelSeconds: mv.modelSeconds, Start: ms,
+							Fallbacks: mv.fallbacks}
+						if win != nil {
+							c.Move.Start, c.Move.Windows, c.Move.Note = win.used[0].From, segments(win.used), win.note
+							c.Move.WaitSeconds = math.Max(0, win.arrival.Sub(env.Now).Seconds()-moveS)
+						}
+					}
+					if back.step {
+						c.Return = &Move{From: s.Identity, FromSubstrate: s.Name, To: back.holder.Identity, ToSubstrate: back.holder.Substrate,
+							Link: back.link.Name, Bytes: r.Return.Bytes, Joules: back.joules, Seconds: back.seconds, ModelSeconds: back.modelSeconds, Start: st.Add(dur)}
+						if backWin != nil {
+							c.Return.Start, c.Return.Windows, c.Return.Note = backWin.used[0].From, segments(backWin.used), backWin.note
+							c.Return.WaitSeconds = math.Max(0, backWin.arrival.Sub(st.Add(dur)).Seconds()-back.seconds)
+						}
+					}
 					if !withinBudget(r.Budget, c) {
 						reject(reason.BudgetExceeded, "%s %s/%s: over budget", s.Name, a.Name, e.Name)
 						continue
@@ -414,6 +575,19 @@ func Plan(env *Env, r *Request) (*Decision, error) {
 	d.Chosen = &best
 	d.Pareto = pareto(cands)
 	return d, nil
+}
+
+// movement is the price of bringing a request's data to a substrate.
+type movement struct {
+	link            Link
+	from            string // zone the data comes from
+	joules, seconds float64
+	modelSeconds    float64
+	step            bool // a content-addressed move the destination executes
+	holder          Holder
+	fallbacks       []Source
+	moves           bool // data crosses the link at all
+	resumable       bool // the move may be split across contact windows
 }
 
 func withinBudget(b Budget, c Candidate) bool {

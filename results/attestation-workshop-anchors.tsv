@@ -1,0 +1,4 @@
+# name node lat lon uncertainty-km: every anchor at the Hetzner Helsinki site (IP geolocation of ws4 77.42.115.249: Helsinki; the site is in the Helsinki region), 20 km to cover the city and Tuusula
+a-ws4 kuberoot-be113c 60.29 24.99 20
+a-ws2 ssh:lnx1 60.29 24.99 20
+a-ws3 ssh:lnx2 60.29 24.99 20

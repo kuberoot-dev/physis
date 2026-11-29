@@ -1,0 +1,964 @@
+# Transport by context: raw outputs of the runs on two Linux VMs, 2026-11-09
+#
+# Machines: lnx1 (10.244.19.48) and lnx2 (10.244.19.49), Ubuntu 24.04, 4 vCPU,
+# 8 GiB, virtio NIC enp1s0 with MTU 1400, on one cluster network (VMs of a
+# Kubernetes cluster; ping RTT 0.5-1.2 ms). Go 1.26.5 linux/amd64.
+#
+# Kernels: both started on 6.8.0-147-generic. HomaModule (main, commit
+# 5cb0ec2) does not build there (net/rps.h missing). Both were moved to the
+# Ubuntu HWE kernel 6.17.0-42-generic (apt), rebooted, HomaModule built with
+# "make all" and loaded with "insmod homa.ko" on each (lsmod shows homa).
+# net.mptcp.enabled = 1 on both kernels.
+#
+# Sections, in order:
+#  1. tests on lnx1, kernel 6.8, no Homa (source b0731d9)
+#  2. tests on lnx2, kernel 6.17 with Homa (source b0731d9)
+#  3. tests on lnx1, kernel 6.17 with Homa (source 64d4ab3, after merging main)
+#  4. tests on lnx2, kernel 6.17 with Homa (source 64d4ab3)
+#  5. one host (lnx2): loopback, then a veth pair into network namespace
+#     physis-tb shaped with netem on both ends (hack/transport-bench.sh --netem)
+#  6. rerun of the Homa rows of section 5 at 80 ms each way
+#  7. across hosts, lnx1 (6.8, no Homa) -> lnx2 (6.17, Homa)
+#  8. across hosts, lnx1 (6.17, Homa) -> lnx2 (6.17, Homa): native Homa
+#     packets are dropped by the cluster network; with Homa's TCP hijacking
+#     (sysctl net.homa.hijack_tcp=1 on both) they pass, slowly
+#  9. tests on lnx1 again after the second merge of main (source a57a5cc)
+#
+# Every transfer is a fetch of one object in 1 MiB chunks (960 KiB on Homa),
+# one chunk at a time; the time includes connection set-up and the identity
+# handshake. quic-go warns that it could not raise the UDP receive buffer
+# (net.core.rmem_max was left at its default), which limits QUIC here.
+
+######## 1. tests, lnx1, kernel 6.8
+### host vm-instance-lnx1, kernel 6.8.0-147-generic, 2026-11-09T22:58:13Z, go version go1.26.5 linux/amd64
+### lsmod | grep homa
+(homa not loaded)
+### sysctl net.mptcp.enabled
+net.mptcp.enabled = 1
+### go vet ./pkg/identity ./cmd/physis-agent ./hack/transport-bench
+go: downloading k8s.io/apimachinery v0.37.1
+go: downloading k8s.io/client-go v0.37.1
+go: downloading k8s.io/utils v0.0.0-20260626114624-be93311217bd
+go: downloading sigs.k8s.io/randfill v1.0.0
+go: downloading k8s.io/klog/v2 v2.140.0
+go: downloading gopkg.in/inf.v0 v0.9.1
+go: downloading k8s.io/kube-openapi v0.0.0-20260721132016-d427ff9ee9ad
+go: downloading sigs.k8s.io/structured-merge-diff/v6 v6.4.2
+go: downloading sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730
+go: downloading github.com/go-logr/logr v1.4.3
+go: downloading github.com/json-iterator/go v1.1.12
+go: downloading go.yaml.in/yaml/v2 v2.4.4
+go: downloading github.com/fxamacker/cbor/v2 v2.9.1
+go: downloading github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd
+go: downloading github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee
+go: downloading github.com/x448/float16 v0.8.4
+go: downloading sigs.k8s.io/yaml v1.6.0
+go: downloading github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822
+go: downloading golang.org/x/term v0.45.0
+go: downloading golang.org/x/oauth2 v0.36.0
+go: downloading golang.org/x/time v0.15.0
+go: downloading github.com/spf13/pflag v1.0.10
+go: downloading github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc
+vet ok
+### go test -race -count=1 -v ./pkg/identity ./cmd/physis-agent (RUN lines dropped)
+--- PASS: TestAddressRoundTrip (0.00s)
+--- PASS: TestAddressRejectsMalformed (0.00s)
+--- PASS: TestChallengeResponse (0.00s)
+--- PASS: TestResolve (0.00s)
+--- PASS: TestAllowSend (0.00s)
+    serve.go:112: identity: physis:4rn3uzmdhph3 asked for missing over rpc: identity: no such object
+    serve.go:112: identity: physis:j4bntqcvuopm asked for dataset over rpc: identity: refused by policy: physis:j4bntqcvuopm (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:112: identity: physis:2jf64w2usxy7 asked for dataset over rpc: identity: refused by policy: identity: not held by any substrate: physis:2jf64w2usxy7
+--- PASS: TestRPCSessionEndToEnd (0.04s)
+--- PASS: TestRPCSessionRefusesWrongPeer (0.01s)
+--- PASS: TestRPCSessionTamperingAndReplay (0.01s)
+--- PASS: TestRPCSessionRecoversFromLostSession (0.01s)
+--- PASS: TestRPCSessionLimit (0.66s)
+    transfer_test.go:113: retried after: https 127.0.0.1:43317: Get "https://127.0.0.1:43317/physis/v1/objects/dataset": identity: endpoint is held by another identity: wanted physis:zoft3vzmpmoi, found physis:rtyxw632hotg
+--- PASS: TestFetchFollowsIdentityAcrossMove (0.06s)
+--- PASS: TestFetchRefusesWrongPeer (0.02s)
+    serve.go:112: identity: physis:zj3oucu32r3h asked for open: identity: refused by policy: identity: not held by any substrate: physis:zj3oucu32r3h
+    serve.go:112: identity: physis:gomlg7gpihf7 asked for eu-only: identity: refused by policy: physis:gomlg7gpihf7 (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:112: identity: physis:fazvqofsjizj asked for eu-only: identity: refused by policy: the path fr-gb-ie crosses jurisdiction UK
+    serve.go:112: identity: physis:fazvqofsjizj asked for open: identity: refused by policy: links unknown: api down
+    serve.go:112: identity: physis:fazvqofsjizj asked for missing: identity: no such object
+--- PASS: TestServerAuthenticatesCaller (0.07s)
+--- PASS: TestFetchSmallAndEmptyObjects (0.02s)
+--- PASS: TestFetchDetectsChangedObject (0.01s)
+    serve.go:112: identity: physis:22k7ox6fxycf asked via relay for small: identity: refused by policy: physis:22k7ox6fxycf (substrate gb) is under jurisdiction "UK", the data allows [EU]
+--- PASS: TestRelayFallback (0.21s)
+    serve.go:112: identity: dropped a relay request with a bad signature claiming physis:ubcupl3gmfbs
+--- PASS: TestRelayRejectsForgery (0.21s)
+2026/11/09 22:58:42 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+    transport_e2e_test.go:57: between zones FR and DE: quic, then https
+--- PASS: TestQUICEndToEnd (0.05s)
+--- PASS: TestQUICRefusesWrongPeer (0.03s)
+    serve.go:112: identity: physis:5mrzsa36wu2l asked for open: identity: refused by policy: identity: not held by any substrate: physis:5mrzsa36wu2l
+    serve.go:112: identity: physis:mg6gxiuppxii asked for eu-only: identity: refused by policy: physis:mg6gxiuppxii (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:112: identity: physis:mg6gxiuppxii asked for missing: identity: no such object
+--- PASS: TestQUICServerAuthenticatesCaller (0.06s)
+--- PASS: TestTCPPreferredInZone (0.02s)
+    transport_e2e_test.go:152: retried after: quic 127.0.0.1:57239: Get "https://127.0.0.1:57239/physis/v1/objects/dataset": timeout: no recent network activity
+--- PASS: TestFallbackWhenTransportFails (0.82s)
+    --- PASS: TestFallbackWhenTransportFails/dead_from_the_start (0.34s)
+    --- PASS: TestFallbackWhenTransportFails/dies_mid-transfer (0.06s)
+    --- PASS: TestFallbackWhenTransportFails/all_fail (0.42s)
+    transport_e2e_test.go:215: multipath TCP is available here; see TestMPTCPNegotiated
+--- SKIP: TestMPTCPFallsBackToTCP (0.00s)
+    transport_e2e_test.go:252: homa: not available: socket(AF_INET6, SOCK_DGRAM, IPPROTO_HOMA): protocol not supported; kernel module homa is not loaded
+    transport_e2e_test.go:270: same zone DE: https (skipped homa: not usable here; quic: the peer does not offer it) [homa: not available: socket(AF_INET6, SOCK_DGRAM, IPPROTO_HOMA): protocol not supported; kernel module homa is not loaded]
+--- PASS: TestHomaUnavailableFallsBack (0.07s)
+--- PASS: TestMPTCPNegotiated (0.05s)
+    transport_linux_test.go:45: homa: not available: socket(AF_INET6, SOCK_DGRAM, IPPROTO_HOMA): protocol not supported; kernel module homa is not loaded
+--- SKIP: TestHomaLoopback (0.00s)
+    transport_select_test.go:78: same zone DE: homa, then https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: https, then quic (skipped homa: not usable here; mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: https, then quic (skipped homa: the peer does not offer it)
+    transport_select_test.go:78: between zones FR and DE: quic, then https (skipped mptcp: one path (here 1, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: between zones FR and DE, 3 paths here and 2 at the peer: mptcp, then quic, then https (skipped homa: for use inside one data centre only)
+    transport_select_test.go:78: same zone DE, 2 paths here and 2 at the peer: homa, then mptcp, then https, then quic
+    transport_select_test.go:78: between zones FR and DE: quic, then https (skipped mptcp: one path (here 2, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: between zones FR and DE, 2 paths here and 2 at the peer: quic, then https (skipped mptcp: not usable here; homa: for use inside one data centre only)
+    transport_select_test.go:78: locality unknown: https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: zones DE-1 and DE-2 joined by link campus at 0.0001s: homa, then https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: between zones DE-1 and DE-2: quic, then https (skipped mptcp: one path (here 1, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: same zone DE: https (skipped homa: the peer does not offer it; quic: the peer does not offer it; mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: no direct transport in common (skipped homa: the peer does not offer it; quic: the peer does not offer it)
+--- PASS: TestChoose (0.00s)
+    --- PASS: TestChoose/same_zone,_both_have_homa (0.00s)
+    --- PASS: TestChoose/same_zone,_no_homa_here (0.00s)
+    --- PASS: TestChoose/same_zone,_peer_without_homa (0.00s)
+    --- PASS: TestChoose/between_zones (0.00s)
+    --- PASS: TestChoose/between_zones,_several_paths (0.00s)
+    --- PASS: TestChoose/same_zone,_several_paths (0.00s)
+    --- PASS: TestChoose/several_paths_here,_one_at_the_peer (0.00s)
+    --- PASS: TestChoose/several_paths,_no_mptcp_here (0.00s)
+    --- PASS: TestChoose/locality_unknown (0.00s)
+    --- PASS: TestChoose/low-latency_link_counts_as_one_data_centre (0.00s)
+    --- PASS: TestChoose/slow_link_does_not (0.00s)
+    --- PASS: TestChoose/mptcp_listener_serves_tcp_too (0.00s)
+    --- PASS: TestChoose/relay_only (0.00s)
+--- PASS: TestSessionsDemoteFailedTransport (0.00s)
+PASS
+ok  	github.com/kuberoot-dev/physis/pkg/identity	3.489s
+2026/11/09 22:58:43 local level: anneal/w300 reached 0.990 with bound 0.00 over 10 own runs; running w3000 instead
+--- PASS: TestLocalLevelRaisesEffort (0.00s)
+2026/11/09 22:58:43 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+2026/11/09 22:58:43 identity: quic on udp 127.0.0.1:7473
+2026/11/09 22:58:43 identity: homa on 127.0.0.1:7473: homa: not available: socket(AF_INET6, SOCK_DGRAM, IPPROTO_HOMA): protocol not supported; kernel module homa is not loaded; not published
+--- PASS: TestExtraTransports (0.01s)
+PASS
+ok  	github.com/kuberoot-dev/physis/cmd/physis-agent	1.055s
+
+######## 2. tests, lnx2, kernel 6.17 + Homa
+### host vm-instance-lnx2, kernel 6.17.0-42-generic, 2026-11-09T22:58:47Z, go version go1.26.5 linux/amd64
+### lsmod | grep homa
+homa                  565248  0
+### sysctl net.mptcp.enabled
+net.mptcp.enabled = 1
+### go vet ./pkg/identity ./cmd/physis-agent ./hack/transport-bench
+vet ok
+### go test -race -count=1 -v ./pkg/identity ./cmd/physis-agent (RUN lines dropped)
+--- PASS: TestAddressRoundTrip (0.00s)
+--- PASS: TestAddressRejectsMalformed (0.00s)
+--- PASS: TestChallengeResponse (0.00s)
+--- PASS: TestResolve (0.00s)
+--- PASS: TestAllowSend (0.00s)
+    serve.go:112: identity: physis:eycnujiucr6v asked for missing over rpc: identity: no such object
+    serve.go:112: identity: physis:abz2l4dfa7tb asked for dataset over rpc: identity: refused by policy: physis:abz2l4dfa7tb (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:112: identity: physis:qtsgz6medpea asked for dataset over rpc: identity: refused by policy: identity: not held by any substrate: physis:qtsgz6medpea
+--- PASS: TestRPCSessionEndToEnd (0.03s)
+--- PASS: TestRPCSessionRefusesWrongPeer (0.01s)
+--- PASS: TestRPCSessionTamperingAndReplay (0.01s)
+--- PASS: TestRPCSessionRecoversFromLostSession (0.01s)
+--- PASS: TestRPCSessionLimit (0.60s)
+    transfer_test.go:113: retried after: https 127.0.0.1:33641: Get "https://127.0.0.1:33641/physis/v1/objects/dataset": identity: endpoint is held by another identity: wanted physis:n73qgkf3uda6, found physis:ppvug3vtfyvq
+--- PASS: TestFetchFollowsIdentityAcrossMove (0.07s)
+--- PASS: TestFetchRefusesWrongPeer (0.03s)
+    serve.go:112: identity: physis:gp443fydl7jz asked for open: identity: refused by policy: identity: not held by any substrate: physis:gp443fydl7jz
+    serve.go:112: identity: physis:ewbagtqs2eeb asked for eu-only: identity: refused by policy: physis:ewbagtqs2eeb (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:112: identity: physis:vfgim2tgo7lc asked for eu-only: identity: refused by policy: the path fr-gb-ie crosses jurisdiction UK
+    serve.go:112: identity: physis:vfgim2tgo7lc asked for open: identity: refused by policy: links unknown: api down
+    serve.go:112: identity: physis:vfgim2tgo7lc asked for missing: identity: no such object
+--- PASS: TestServerAuthenticatesCaller (0.08s)
+--- PASS: TestFetchSmallAndEmptyObjects (0.03s)
+--- PASS: TestFetchDetectsChangedObject (0.02s)
+    serve.go:112: identity: physis:viovm5icqbka asked via relay for small: identity: refused by policy: physis:viovm5icqbka (substrate gb) is under jurisdiction "UK", the data allows [EU]
+--- PASS: TestRelayFallback (0.16s)
+    serve.go:112: identity: dropped a relay request with a bad signature claiming physis:7jnozbwsroq3
+--- PASS: TestRelayRejectsForgery (0.20s)
+2026/11/09 22:58:52 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+    transport_e2e_test.go:57: between zones FR and DE: quic, then https
+--- PASS: TestQUICEndToEnd (0.04s)
+--- PASS: TestQUICRefusesWrongPeer (0.01s)
+    serve.go:112: identity: physis:7tmv6mdge7l5 asked for open: identity: refused by policy: identity: not held by any substrate: physis:7tmv6mdge7l5
+    serve.go:112: identity: physis:ogyn72mvofnh asked for eu-only: identity: refused by policy: physis:ogyn72mvofnh (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:112: identity: physis:ogyn72mvofnh asked for missing: identity: no such object
+--- PASS: TestQUICServerAuthenticatesCaller (0.04s)
+--- PASS: TestTCPPreferredInZone (0.02s)
+    transport_e2e_test.go:152: retried after: quic 127.0.0.1:45942: Get "https://127.0.0.1:45942/physis/v1/objects/dataset": timeout: no recent network activity
+--- PASS: TestFallbackWhenTransportFails (0.80s)
+    --- PASS: TestFallbackWhenTransportFails/dead_from_the_start (0.34s)
+    --- PASS: TestFallbackWhenTransportFails/dies_mid-transfer (0.05s)
+    --- PASS: TestFallbackWhenTransportFails/all_fail (0.41s)
+    transport_e2e_test.go:215: multipath TCP is available here; see TestMPTCPNegotiated
+--- SKIP: TestMPTCPFallsBackToTCP (0.00s)
+    transport_e2e_test.go:247: Homa is loaded on this host
+--- SKIP: TestHomaUnavailableFallsBack (0.00s)
+--- PASS: TestMPTCPNegotiated (0.04s)
+--- PASS: TestHomaLoopback (0.35s)
+    transport_select_test.go:78: same zone DE: homa, then https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: https, then quic (skipped homa: not usable here; mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: https, then quic (skipped homa: the peer does not offer it)
+    transport_select_test.go:78: between zones FR and DE: quic, then https (skipped mptcp: one path (here 1, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: between zones FR and DE, 3 paths here and 2 at the peer: mptcp, then quic, then https (skipped homa: for use inside one data centre only)
+    transport_select_test.go:78: same zone DE, 2 paths here and 2 at the peer: homa, then mptcp, then https, then quic
+    transport_select_test.go:78: between zones FR and DE: quic, then https (skipped mptcp: one path (here 2, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: between zones FR and DE, 2 paths here and 2 at the peer: quic, then https (skipped mptcp: not usable here; homa: for use inside one data centre only)
+    transport_select_test.go:78: locality unknown: https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: zones DE-1 and DE-2 joined by link campus at 0.0001s: homa, then https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: between zones DE-1 and DE-2: quic, then https (skipped mptcp: one path (here 1, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: same zone DE: https (skipped homa: the peer does not offer it; quic: the peer does not offer it; mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: no direct transport in common (skipped homa: the peer does not offer it; quic: the peer does not offer it)
+--- PASS: TestChoose (0.00s)
+    --- PASS: TestChoose/same_zone,_both_have_homa (0.00s)
+    --- PASS: TestChoose/same_zone,_no_homa_here (0.00s)
+    --- PASS: TestChoose/same_zone,_peer_without_homa (0.00s)
+    --- PASS: TestChoose/between_zones (0.00s)
+    --- PASS: TestChoose/between_zones,_several_paths (0.00s)
+    --- PASS: TestChoose/same_zone,_several_paths (0.00s)
+    --- PASS: TestChoose/several_paths_here,_one_at_the_peer (0.00s)
+    --- PASS: TestChoose/several_paths,_no_mptcp_here (0.00s)
+    --- PASS: TestChoose/locality_unknown (0.00s)
+    --- PASS: TestChoose/low-latency_link_counts_as_one_data_centre (0.00s)
+    --- PASS: TestChoose/slow_link_does_not (0.00s)
+    --- PASS: TestChoose/mptcp_listener_serves_tcp_too (0.00s)
+    --- PASS: TestChoose/relay_only (0.00s)
+--- PASS: TestSessionsDemoteFailedTransport (0.00s)
+PASS
+ok  	github.com/kuberoot-dev/physis/pkg/identity	3.598s
+2026/11/09 22:58:51 local level: anneal/w300 reached 0.990 with bound 0.00 over 10 own runs; running w3000 instead
+--- PASS: TestLocalLevelRaisesEffort (0.00s)
+2026/11/09 22:58:51 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+2026/11/09 22:58:51 identity: quic on udp 127.0.0.1:7473
+2026/11/09 22:58:51 identity: homa on 127.0.0.1:7473
+--- PASS: TestExtraTransports (0.01s)
+PASS
+ok  	github.com/kuberoot-dev/physis/cmd/physis-agent	1.026s
+
+######## 3. tests, lnx1, kernel 6.17 + Homa, after the merge
+### host vm-instance-lnx1, kernel 6.17.0-42-generic, 2026-11-09T23:08:12Z, go version go1.26.5 linux/amd64
+### lsmod | grep homa
+homa                  565248  0
+### sysctl net.mptcp.enabled
+net.mptcp.enabled = 1
+### go vet ./pkg/identity ./cmd/physis-agent ./hack/transport-bench
+go: downloading gopkg.in/evanphx/json-patch.v4 v4.13.0
+go: downloading github.com/google/gnostic-models v0.7.0
+go: downloading go.yaml.in/yaml/v3 v3.0.5
+go: downloading github.com/go-openapi/jsonreference v1.0.0
+go: downloading github.com/go-openapi/swag v0.27.1
+go: downloading github.com/go-openapi/jsonpointer v1.0.0
+go: downloading github.com/go-openapi/swag/cmdutils v0.27.1
+go: downloading github.com/go-openapi/swag/conv v0.27.1
+go: downloading github.com/go-openapi/swag/fileutils v0.27.1
+go: downloading github.com/go-openapi/swag/jsonutils v0.27.1
+go: downloading github.com/go-openapi/swag/loading v0.27.1
+go: downloading github.com/go-openapi/swag/mangling v0.27.1
+go: downloading github.com/go-openapi/swag/netutils v0.27.1
+go: downloading github.com/go-openapi/swag/stringutils v0.27.1
+go: downloading github.com/go-openapi/swag/typeutils v0.27.1
+go: downloading github.com/go-openapi/swag/yamlutils v0.27.1
+go: downloading google.golang.org/protobuf v1.36.12-0.20260120151049-f2248ac996af
+go: downloading github.com/go-openapi/swag/pools v0.27.1
+vet ok
+### go test -race -count=1 -v ./pkg/identity ./cmd/physis-agent (RUN lines dropped)
+--- PASS: TestBundleStoreAndForward (0.11s)
+--- PASS: TestBundleExpires (0.00s)
+    serve.go:214: identity: keeping bundle x from physis:66f2eerkmnnz: disk full (will retry)
+--- PASS: TestBundleWaitsForAllParts (0.13s)
+    serve.go:214: identity: dropped a bundle part claiming physis:g4pvvh2webvz: identity: peer did not prove the key behind the identity: relay message claims physis:g4pvvh2webvz
+    serve.go:214: identity: dropped bundle eu from physis:g4pvvh2webvz: parts do not make the object they claim
+--- PASS: TestBundleRefusedAndForged (0.01s)
+    chunked_test.go:123: 64 MiB moved in 256 chunks, live heap grew by at most 2.2 MiB
+--- PASS: TestFetchIntoLargerThanMemory (5.12s)
+--- PASS: TestFetchIntoResumes (0.21s)
+    serve.go:214: identity: physis:sbwhvqskiamy asked via relay for sha256:f3ac7a6d7c8810b6e320b44d99e5e23fc0217e491f8b8ebd58259748e8927a2c: identity: content does not match its digest: chunk 3 of sha256:f3ac7a6d7c8810b6e320b44d99e5e23fc0217e491f8b8ebd58259748e8927a2c no longer matches its manifest
+    serve.go:214: identity: stream sha256:f3ac7a6d7c8810b6e320b44d99e5e23fc0217e491f8b8ebd58259748e8927a2c to physis:sbwhvqskiamy: identity: content does not match its digest: chunk 3 of sha256:f3ac7a6d7c8810b6e320b44d99e5e23fc0217e491f8b8ebd58259748e8927a2c no longer matches its manifest
+--- PASS: TestCorruptedChunkDetected (0.25s)
+    chunked_test.go:338: 81 chunks through the mailbox, at most 4 messages in it at once
+--- PASS: TestStreamMoveThroughMailbox (2.97s)
+    chunked_test.go:382: resumed after: [identity: the stream of sha256:4b559b7deaa7525a25c98a26e31e77a8a14c252c706d06f0823a26f607656563 from physis:kh5nsqzvzuai stalled]
+--- PASS: TestStreamResumesAfterHolderRestart (0.87s)
+    serve.go:214: identity: refused a stream from physis:pvxr3rwhk7mv: identity: too large for the relay: 16777217 bytes, this receiver takes at most 1048576
+    serve.go:214: identity: stream big refused by physis:72ycbiyxb5lv: identity: too large for the relay: 16777217 bytes, this receiver takes at most 1048576
+--- PASS: TestPushStream (3.37s)
+--- PASS: TestLocalStoreFilesAndMigration (0.01s)
+    serve.go:214: identity: physis:semvjakrjuy6 asked for sha256:d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa: identity: no such object
+--- PASS: TestFetchByDigest (0.07s)
+--- PASS: TestIsDigest (0.00s)
+--- PASS: TestDirStoreByContent (0.00s)
+    serve.go:214: identity: physis:2rgigpk5353f asked via relay for sha256:d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa: identity: no such object
+--- PASS: TestFetchByDigestThroughRelay (0.33s)
+--- PASS: TestAddressRoundTrip (0.00s)
+--- PASS: TestAddressRejectsMalformed (0.00s)
+--- PASS: TestChallengeResponse (0.01s)
+--- PASS: TestResolve (0.00s)
+--- PASS: TestAllowSend (0.00s)
+    serve.go:214: identity: physis:2j7wtsnnlbo4 asked for missing over rpc: identity: no such object
+    serve.go:214: identity: physis:d3uaeogcevug asked for dataset over rpc: identity: refused by policy: physis:d3uaeogcevug (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:214: identity: physis:egeit4otqo55 asked for dataset over rpc: identity: refused by policy: identity: not held by any substrate: physis:egeit4otqo55
+--- PASS: TestRPCSessionEndToEnd (0.05s)
+--- PASS: TestRPCSessionRefusesWrongPeer (0.01s)
+--- PASS: TestRPCSessionTamperingAndReplay (0.01s)
+--- PASS: TestRPCSessionRecoversFromLostSession (0.03s)
+--- PASS: TestRPCSessionLimit (0.60s)
+--- PASS: TestBoxKeyIsStableAndSigned (0.01s)
+--- PASS: TestSealOpen (0.01s)
+    transfer_test.go:113: retried after: https 127.0.0.1:46535: Get "https://127.0.0.1:46535/physis/v1/objects/dataset": identity: endpoint is held by another identity: wanted physis:tzzo2krdnxl3, found physis:3fikweyaupkz
+--- PASS: TestFetchFollowsIdentityAcrossMove (0.06s)
+--- PASS: TestFetchRefusesWrongPeer (0.02s)
+    serve.go:214: identity: physis:ani6vcn2gwbc asked for open: identity: refused by policy: identity: not held by any substrate: physis:ani6vcn2gwbc
+    serve.go:214: identity: physis:6h763w2xoqsn asked for eu-only: identity: refused by policy: physis:6h763w2xoqsn (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:214: identity: physis:mj4pesli66do asked for eu-only: identity: refused by policy: the path fr-gb-ie crosses jurisdiction UK
+    serve.go:214: identity: physis:mj4pesli66do asked for open: identity: refused by policy: links unknown: api down
+    serve.go:214: identity: physis:mj4pesli66do asked for missing: identity: no such object
+--- PASS: TestServerAuthenticatesCaller (0.09s)
+--- PASS: TestFetchSmallAndEmptyObjects (0.03s)
+--- PASS: TestFetchDetectsChangedObject (0.03s)
+    serve.go:214: identity: physis:coavrpkhvm6c asked via relay for small: identity: refused by policy: physis:coavrpkhvm6c (substrate gb) is under jurisdiction "UK", the data allows [EU]
+--- PASS: TestRelayFallback (0.33s)
+--- PASS: TestRelayWhenDirectFails (0.12s)
+    serve.go:214: identity: dropped a relay request claiming physis:du74xbfch2gz: identity: peer did not prove the key behind the identity: relay message claims physis:du74xbfch2gz
+--- PASS: TestRelayRejectsForgery (0.21s)
+2026/11/09 23:08:37 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+    transport_e2e_test.go:58: between zones FR and DE: quic, then https
+--- PASS: TestQUICEndToEnd (0.08s)
+--- PASS: TestQUICRefusesWrongPeer (0.03s)
+    serve.go:214: identity: physis:ytdz3fm65k2y asked for open: identity: refused by policy: identity: not held by any substrate: physis:ytdz3fm65k2y
+    serve.go:214: identity: physis:5xfwims6k4ig asked for eu-only: identity: refused by policy: physis:5xfwims6k4ig (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:214: identity: physis:5xfwims6k4ig asked for missing: identity: no such object
+--- PASS: TestQUICServerAuthenticatesCaller (0.07s)
+--- PASS: TestTCPPreferredInZone (0.02s)
+    transport_e2e_test.go:153: retried after: quic 127.0.0.1:34020: Get "https://127.0.0.1:34020/physis/v1/objects/dataset": timeout: no recent network activity
+--- PASS: TestFallbackWhenTransportFails (0.82s)
+    --- PASS: TestFallbackWhenTransportFails/dead_from_the_start (0.34s)
+    --- PASS: TestFallbackWhenTransportFails/dies_mid-transfer (0.06s)
+    --- PASS: TestFallbackWhenTransportFails/all_fail (0.42s)
+    transport_e2e_test.go:216: multipath TCP is available here; see TestMPTCPNegotiated
+--- SKIP: TestMPTCPFallsBackToTCP (0.01s)
+    transport_e2e_test.go:248: Homa is loaded on this host
+--- SKIP: TestHomaUnavailableFallsBack (0.00s)
+    transport_e2e_test.go:317: after QUIC died: 11 chunks, 1 retries, first failure: quic 127.0.0.1:43436: Get "https://127.0.0.1:43436/physis/v1/objects/sha256:2e8aefdca3f2292f746f66cde9638c00adec8919ed2a0fd2a2945439f7bbdc5d": timeout: no recent network activity
+--- PASS: TestFetchIntoOverQUIC (0.66s)
+--- PASS: TestMPTCPNegotiated (0.04s)
+--- PASS: TestHomaLoopback (0.32s)
+    transport_select_test.go:78: same zone DE: homa, then https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: https, then quic (skipped homa: not usable here; mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: https, then quic (skipped homa: the peer does not offer it)
+    transport_select_test.go:78: between zones FR and DE: quic, then https (skipped mptcp: one path (here 1, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: between zones FR and DE, 3 paths here and 2 at the peer: mptcp, then quic, then https (skipped homa: for use inside one data centre only)
+    transport_select_test.go:78: same zone DE, 2 paths here and 2 at the peer: homa, then mptcp, then https, then quic
+    transport_select_test.go:78: between zones FR and DE: quic, then https (skipped mptcp: one path (here 2, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: between zones FR and DE, 2 paths here and 2 at the peer: quic, then https (skipped mptcp: not usable here; homa: for use inside one data centre only)
+    transport_select_test.go:78: locality unknown: https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: zones DE-1 and DE-2 joined by link campus at 0.0001s: homa, then https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: between zones DE-1 and DE-2: quic, then https (skipped mptcp: one path (here 1, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: same zone DE: https (skipped homa: the peer does not offer it; quic: the peer does not offer it; mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: no direct transport in common (skipped homa: the peer does not offer it; quic: the peer does not offer it)
+--- PASS: TestChoose (0.00s)
+    --- PASS: TestChoose/same_zone,_both_have_homa (0.00s)
+    --- PASS: TestChoose/same_zone,_no_homa_here (0.00s)
+    --- PASS: TestChoose/same_zone,_peer_without_homa (0.00s)
+    --- PASS: TestChoose/between_zones (0.00s)
+    --- PASS: TestChoose/between_zones,_several_paths (0.00s)
+    --- PASS: TestChoose/same_zone,_several_paths (0.00s)
+    --- PASS: TestChoose/several_paths_here,_one_at_the_peer (0.00s)
+    --- PASS: TestChoose/several_paths,_no_mptcp_here (0.00s)
+    --- PASS: TestChoose/locality_unknown (0.00s)
+    --- PASS: TestChoose/low-latency_link_counts_as_one_data_centre (0.00s)
+    --- PASS: TestChoose/slow_link_does_not (0.00s)
+    --- PASS: TestChoose/mptcp_listener_serves_tcp_too (0.00s)
+    --- PASS: TestChoose/relay_only (0.00s)
+--- PASS: TestSessionsDemoteFailedTransport (0.00s)
+PASS
+ok  	github.com/kuberoot-dev/physis/pkg/identity	18.158s
+2026/11/09 23:08:28 local level: anneal/w300 reached 0.990 with bound 0.00 over 10 own runs; running w3000 instead
+--- PASS: TestLocalLevelRaisesEffort (0.00s)
+2026/11/09 23:08:28 work/ring-b: moved 28 bytes of sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:pc2tgeuaph4l in 0.0116s via https (1 of 1 chunks, 0 resumed, after 0 failed holders)
+2026/11/09 23:08:28 work/ring-b done: exact/full quality 1.0000, device 5e-06s 3.02e-05J, host CPU 5e-06s
+--- PASS: TestMoveByIdentityThenCompute (0.03s)
+2026/11/09 23:08:28 work/ring-b: moving sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:huuexlbs7qyu failed: identity: content does not match its digest: asked for sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc in chunks of 262144, the manifest is of sha256:6b6395dbd2cf58ead2345f232fbf1e1647fb78a3b0f89d499c919d39d9d9069c in chunks of 262
+2026/11/09 23:08:28 work/ring-b: move failed (DataCorrupt): identity: content does not match its digest: asked for sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc in chunks of 262144, the manifest is of sha256:6b6395dbd2cf58ead2345f232fbf1e1647fb78a3b0f89d499c919d39d9d9069c in chunks of 262144; returning it to the pool
+--- PASS: TestCorruptedHolderFailsTheMoveNotTheComputation (0.02s)
+2026/11/09 23:08:28 identity: physis:kygij36h3llv asked for the manifest of sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc: identity: refused by policy: physis:kygij36h3llv (substrate dest) is under jurisdiction "EU", the data allows [CH]
+2026/11/09 23:08:28 work/ring-b: moving sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:ltnpf3kumrfz failed: identity: refused by policy: physis:kygij36h3llv (substrate dest) is under jurisdiction "EU", the data allows [CH]
+2026/11/09 23:08:28 work/ring-b: move failed (MoveRefused): identity: refused by policy: physis:kygij36h3llv (substrate dest) is under jurisdiction "EU", the data allows [CH]; returning it to the pool
+--- PASS: TestHolderPolicyRefusesTheMove (0.01s)
+--- PASS: TestClaimAtMoveStart (0.00s)
+2026/11/09 23:08:28 work/ring-b: moving sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:kmytypvnstaz failed: identity: content does not match its digest: asked for sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc in chunks of 262144, the manifest is of sha256:6b6395dbd2cf58ead2345f232fbf1e1647fb78a3b0f89d499c919d39d9d9069c in chunks of 262
+2026/11/09 23:08:28 work/ring-b: moved 28 bytes of sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:kofa4ctf46ug in 0.0111s via https (1 of 1 chunks, 0 resumed, after 1 failed holders)
+2026/11/09 23:08:28 work/ring-b done: exact/full quality 1.0000, device 5e-06s 3.02e-05J, host CPU 5e-06s
+--- PASS: TestMoveFallsBackToAnotherHolder (0.03s)
+2026/11/09 23:08:29 work/ring-b: moved 1500028 bytes of sha256:8a83012ba6a57d493bfc9f396f16baa2bcf8a481f114150addeee000661995ac from physis:2pvtg64qjikb in 0.61s via api-relay (4 of 6 chunks, 1 resumed, after 0 failed holders)
+2026/11/09 23:08:29 work/ring-b done: exact/full quality 1.0000, device 5e-06s 3.02e-05J, host CPU 5e-06s
+--- PASS: TestRelayOnlyHolderLargeMoveThenCompute (0.80s)
+2026/11/09 23:08:29 work/ring-b: moved 28 bytes of sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:ny3sjon5e4dp in 0.0142s via https (1 of 1 chunks, 0 resumed, after 0 failed holders)
+2026/11/09 23:08:29 work/ring-b: moved the result (4 bytes, sha256:7e6e4364e143b5710cd8cb04a7ee97b8c9c715d2b31dc6d60b58855013dea173) back to physis:ny3sjon5e4dp, acknowledged: true
+2026/11/09 23:08:29 work/ring-b done: exact/full quality 1.0000, device 5e-06s 3.02e-05J, host CPU 5e-06s
+--- PASS: TestResultMovedBack (0.04s)
+2026/11/09 23:08:29 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+2026/11/09 23:08:29 identity: quic on udp 127.0.0.1:7473
+2026/11/09 23:08:29 identity: homa on 127.0.0.1:7473
+--- PASS: TestExtraTransports (0.00s)
+PASS
+ok  	github.com/kuberoot-dev/physis/cmd/physis-agent	1.964s
+
+######## 4. tests, lnx2, kernel 6.17 + Homa, after the merge
+### host vm-instance-lnx2, kernel 6.17.0-42-generic, 2026-11-09T23:14:01Z, go version go1.26.5 linux/amd64
+### lsmod | grep homa
+homa                  565248  0
+### sysctl net.mptcp.enabled
+net.mptcp.enabled = 1
+### go vet ./pkg/identity ./cmd/physis-agent ./hack/transport-bench
+go: downloading gopkg.in/evanphx/json-patch.v4 v4.13.0
+go: downloading github.com/google/gnostic-models v0.7.0
+go: downloading go.yaml.in/yaml/v3 v3.0.5
+go: downloading github.com/go-openapi/jsonreference v1.0.0
+go: downloading github.com/go-openapi/swag v0.27.1
+go: downloading github.com/go-openapi/jsonpointer v1.0.0
+go: downloading github.com/go-openapi/swag/cmdutils v0.27.1
+go: downloading github.com/go-openapi/swag/conv v0.27.1
+go: downloading github.com/go-openapi/swag/fileutils v0.27.1
+go: downloading github.com/go-openapi/swag/jsonutils v0.27.1
+go: downloading github.com/go-openapi/swag/loading v0.27.1
+go: downloading github.com/go-openapi/swag/mangling v0.27.1
+go: downloading github.com/go-openapi/swag/netutils v0.27.1
+go: downloading github.com/go-openapi/swag/stringutils v0.27.1
+go: downloading github.com/go-openapi/swag/typeutils v0.27.1
+go: downloading github.com/go-openapi/swag/yamlutils v0.27.1
+go: downloading google.golang.org/protobuf v1.36.12-0.20260120151049-f2248ac996af
+go: downloading github.com/go-openapi/swag/pools v0.27.1
+vet ok
+### go test -race -count=1 -v ./pkg/identity ./cmd/physis-agent (RUN lines dropped)
+--- PASS: TestBundleStoreAndForward (0.09s)
+--- PASS: TestBundleExpires (0.00s)
+    serve.go:214: identity: keeping bundle x from physis:5rboxbsn7un3: disk full (will retry)
+--- PASS: TestBundleWaitsForAllParts (0.11s)
+    serve.go:214: identity: dropped a bundle part claiming physis:cmyxmx4pi4r4: identity: peer did not prove the key behind the identity: relay message claims physis:cmyxmx4pi4r4
+    serve.go:214: identity: dropped bundle eu from physis:cmyxmx4pi4r4: parts do not make the object they claim
+--- PASS: TestBundleRefusedAndForged (0.01s)
+    chunked_test.go:123: 64 MiB moved in 256 chunks, live heap grew by at most 2.1 MiB
+--- PASS: TestFetchIntoLargerThanMemory (5.03s)
+--- PASS: TestFetchIntoResumes (0.23s)
+    serve.go:214: identity: physis:jwnb3jzjjcsy asked via relay for sha256:c4bb15e964ebf124e483f92594403305ccf209577f9d56e4d218b760235715b0: identity: content does not match its digest: chunk 3 of sha256:c4bb15e964ebf124e483f92594403305ccf209577f9d56e4d218b760235715b0 no longer matches its manifest
+    serve.go:214: identity: stream sha256:c4bb15e964ebf124e483f92594403305ccf209577f9d56e4d218b760235715b0 to physis:jwnb3jzjjcsy: identity: content does not match its digest: chunk 3 of sha256:c4bb15e964ebf124e483f92594403305ccf209577f9d56e4d218b760235715b0 no longer matches its manifest
+--- PASS: TestCorruptedChunkDetected (0.23s)
+    chunked_test.go:338: 81 chunks through the mailbox, at most 4 messages in it at once
+--- PASS: TestStreamMoveThroughMailbox (2.91s)
+    chunked_test.go:382: resumed after: [identity: the stream of sha256:56411e62dccc50e1ab5854ca844ecdb93924f5b7b1860dca8f4bbb8ee9f6fc48 from physis:c5oqe7mtniww stalled]
+--- PASS: TestStreamResumesAfterHolderRestart (0.82s)
+    serve.go:214: identity: refused a stream from physis:idorxb7dvoo6: identity: too large for the relay: 16777217 bytes, this receiver takes at most 1048576
+    serve.go:214: identity: stream big refused by physis:vdchejgeljr6: identity: too large for the relay: 16777217 bytes, this receiver takes at most 1048576
+--- PASS: TestPushStream (3.47s)
+--- PASS: TestLocalStoreFilesAndMigration (0.00s)
+    serve.go:214: identity: physis:wdwgdphgmwxw asked for sha256:d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa: identity: no such object
+--- PASS: TestFetchByDigest (0.05s)
+--- PASS: TestIsDigest (0.00s)
+--- PASS: TestDirStoreByContent (0.00s)
+    serve.go:214: identity: physis:g5bc352gwo3z asked via relay for sha256:d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa: identity: no such object
+--- PASS: TestFetchByDigestThroughRelay (0.32s)
+--- PASS: TestAddressRoundTrip (0.00s)
+--- PASS: TestAddressRejectsMalformed (0.00s)
+--- PASS: TestChallengeResponse (0.01s)
+--- PASS: TestResolve (0.00s)
+--- PASS: TestAllowSend (0.00s)
+    serve.go:214: identity: physis:4rupyjcj6mpw asked for missing over rpc: identity: no such object
+    serve.go:214: identity: physis:eq5qq6b7c5lt asked for dataset over rpc: identity: refused by policy: physis:eq5qq6b7c5lt (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:214: identity: physis:tvtvcprcvh6p asked for dataset over rpc: identity: refused by policy: identity: not held by any substrate: physis:tvtvcprcvh6p
+--- PASS: TestRPCSessionEndToEnd (0.07s)
+--- PASS: TestRPCSessionRefusesWrongPeer (0.01s)
+--- PASS: TestRPCSessionTamperingAndReplay (0.01s)
+--- PASS: TestRPCSessionRecoversFromLostSession (0.02s)
+--- PASS: TestRPCSessionLimit (0.56s)
+--- PASS: TestBoxKeyIsStableAndSigned (0.01s)
+--- PASS: TestSealOpen (0.01s)
+    transfer_test.go:113: retried after: https 127.0.0.1:45029: Get "https://127.0.0.1:45029/physis/v1/objects/dataset": identity: endpoint is held by another identity: wanted physis:en2ra2655h2m, found physis:kwejujeaxdke
+--- PASS: TestFetchFollowsIdentityAcrossMove (0.05s)
+--- PASS: TestFetchRefusesWrongPeer (0.03s)
+    serve.go:214: identity: physis:i7rlqtdnd7ku asked for open: identity: refused by policy: identity: not held by any substrate: physis:i7rlqtdnd7ku
+    serve.go:214: identity: physis:u4xodpff4lb6 asked for eu-only: identity: refused by policy: physis:u4xodpff4lb6 (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:214: identity: physis:zocncpbfj7xd asked for eu-only: identity: refused by policy: the path fr-gb-ie crosses jurisdiction UK
+    serve.go:214: identity: physis:zocncpbfj7xd asked for open: identity: refused by policy: links unknown: api down
+    serve.go:214: identity: physis:zocncpbfj7xd asked for missing: identity: no such object
+--- PASS: TestServerAuthenticatesCaller (0.09s)
+--- PASS: TestFetchSmallAndEmptyObjects (0.03s)
+--- PASS: TestFetchDetectsChangedObject (0.02s)
+    serve.go:214: identity: physis:i66i7enwmbi6 asked via relay for small: identity: refused by policy: physis:i66i7enwmbi6 (substrate gb) is under jurisdiction "UK", the data allows [EU]
+--- PASS: TestRelayFallback (0.34s)
+--- PASS: TestRelayWhenDirectFails (0.14s)
+    serve.go:214: identity: dropped a relay request claiming physis:niktpsxmu7qm: identity: peer did not prove the key behind the identity: relay message claims physis:niktpsxmu7qm
+--- PASS: TestRelayRejectsForgery (0.21s)
+2026/11/09 23:14:25 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+    transport_e2e_test.go:58: between zones FR and DE: quic, then https
+--- PASS: TestQUICEndToEnd (0.04s)
+--- PASS: TestQUICRefusesWrongPeer (0.01s)
+    serve.go:214: identity: physis:6wrmgodi2pus asked for open: identity: refused by policy: identity: not held by any substrate: physis:6wrmgodi2pus
+    serve.go:214: identity: physis:7z5xxspegqj5 asked for eu-only: identity: refused by policy: physis:7z5xxspegqj5 (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:214: identity: physis:7z5xxspegqj5 asked for missing: identity: no such object
+--- PASS: TestQUICServerAuthenticatesCaller (0.03s)
+--- PASS: TestTCPPreferredInZone (0.01s)
+    transport_e2e_test.go:153: retried after: quic 127.0.0.1:43097: Get "https://127.0.0.1:43097/physis/v1/objects/dataset": timeout: no recent network activity
+--- PASS: TestFallbackWhenTransportFails (1.12s)
+    --- PASS: TestFallbackWhenTransportFails/dead_from_the_start (0.34s)
+    --- PASS: TestFallbackWhenTransportFails/dies_mid-transfer (0.36s)
+    --- PASS: TestFallbackWhenTransportFails/all_fail (0.42s)
+    transport_e2e_test.go:216: multipath TCP is available here; see TestMPTCPNegotiated
+--- SKIP: TestMPTCPFallsBackToTCP (0.00s)
+    transport_e2e_test.go:248: Homa is loaded on this host
+--- SKIP: TestHomaUnavailableFallsBack (0.00s)
+    transport_e2e_test.go:317: after QUIC died: 11 chunks, 1 retries, first failure: quic 127.0.0.1:37140: Get "https://127.0.0.1:37140/physis/v1/objects/sha256:1f6cee499fc16b946bd5f59ae634901f41f35e7921122e52878753b1b6968d82": timeout: no recent network activity
+--- PASS: TestFetchIntoOverQUIC (0.61s)
+--- PASS: TestMPTCPNegotiated (0.05s)
+--- PASS: TestHomaLoopback (0.40s)
+    transport_select_test.go:78: same zone DE: homa, then https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: https, then quic (skipped homa: not usable here; mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: https, then quic (skipped homa: the peer does not offer it)
+    transport_select_test.go:78: between zones FR and DE: quic, then https (skipped mptcp: one path (here 1, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: between zones FR and DE, 3 paths here and 2 at the peer: mptcp, then quic, then https (skipped homa: for use inside one data centre only)
+    transport_select_test.go:78: same zone DE, 2 paths here and 2 at the peer: homa, then mptcp, then https, then quic
+    transport_select_test.go:78: between zones FR and DE: quic, then https (skipped mptcp: one path (here 2, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: between zones FR and DE, 2 paths here and 2 at the peer: quic, then https (skipped mptcp: not usable here; homa: for use inside one data centre only)
+    transport_select_test.go:78: locality unknown: https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: zones DE-1 and DE-2 joined by link campus at 0.0001s: homa, then https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: between zones DE-1 and DE-2: quic, then https (skipped mptcp: one path (here 1, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: same zone DE: https (skipped homa: the peer does not offer it; quic: the peer does not offer it; mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: no direct transport in common (skipped homa: the peer does not offer it; quic: the peer does not offer it)
+--- PASS: TestChoose (0.00s)
+    --- PASS: TestChoose/same_zone,_both_have_homa (0.00s)
+    --- PASS: TestChoose/same_zone,_no_homa_here (0.00s)
+    --- PASS: TestChoose/same_zone,_peer_without_homa (0.00s)
+    --- PASS: TestChoose/between_zones (0.00s)
+    --- PASS: TestChoose/between_zones,_several_paths (0.00s)
+    --- PASS: TestChoose/same_zone,_several_paths (0.00s)
+    --- PASS: TestChoose/several_paths_here,_one_at_the_peer (0.00s)
+    --- PASS: TestChoose/several_paths,_no_mptcp_here (0.00s)
+    --- PASS: TestChoose/locality_unknown (0.00s)
+    --- PASS: TestChoose/low-latency_link_counts_as_one_data_centre (0.00s)
+    --- PASS: TestChoose/slow_link_does_not (0.00s)
+    --- PASS: TestChoose/mptcp_listener_serves_tcp_too (0.00s)
+    --- PASS: TestChoose/relay_only (0.00s)
+--- PASS: TestSessionsDemoteFailedTransport (0.00s)
+PASS
+ok  	github.com/kuberoot-dev/physis/pkg/identity	18.211s
+2026/11/09 23:14:17 local level: anneal/w300 reached 0.990 with bound 0.00 over 10 own runs; running w3000 instead
+--- PASS: TestLocalLevelRaisesEffort (0.00s)
+2026/11/09 23:14:17 work/ring-b: moved 28 bytes of sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:vkbnrxrx5s4c in 0.0138s via https (1 of 1 chunks, 0 resumed, after 0 failed holders)
+2026/11/09 23:14:17 work/ring-b done: exact/full quality 1.0000, device 5e-06s 3.02e-05J, host CPU 5e-06s
+--- PASS: TestMoveByIdentityThenCompute (0.03s)
+2026/11/09 23:14:17 work/ring-b: moving sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:by5f7uky4duh failed: identity: content does not match its digest: asked for sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc in chunks of 262144, the manifest is of sha256:6b6395dbd2cf58ead2345f232fbf1e1647fb78a3b0f89d499c919d39d9d9069c in chunks of 262
+2026/11/09 23:14:17 work/ring-b: move failed (DataCorrupt): identity: content does not match its digest: asked for sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc in chunks of 262144, the manifest is of sha256:6b6395dbd2cf58ead2345f232fbf1e1647fb78a3b0f89d499c919d39d9d9069c in chunks of 262144; returning it to the pool
+--- PASS: TestCorruptedHolderFailsTheMoveNotTheComputation (0.01s)
+2026/11/09 23:14:17 identity: physis:rx5cr57hksjl asked for the manifest of sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc: identity: refused by policy: physis:rx5cr57hksjl (substrate dest) is under jurisdiction "EU", the data allows [CH]
+2026/11/09 23:14:17 work/ring-b: moving sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:cdzhv4yen6hb failed: identity: refused by policy: physis:rx5cr57hksjl (substrate dest) is under jurisdiction "EU", the data allows [CH]
+2026/11/09 23:14:17 work/ring-b: move failed (MoveRefused): identity: refused by policy: physis:rx5cr57hksjl (substrate dest) is under jurisdiction "EU", the data allows [CH]; returning it to the pool
+--- PASS: TestHolderPolicyRefusesTheMove (0.01s)
+--- PASS: TestClaimAtMoveStart (0.00s)
+2026/11/09 23:14:17 work/ring-b: moving sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:6p4hpzivt5xq failed: identity: content does not match its digest: asked for sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc in chunks of 262144, the manifest is of sha256:6b6395dbd2cf58ead2345f232fbf1e1647fb78a3b0f89d499c919d39d9d9069c in chunks of 262
+2026/11/09 23:14:17 work/ring-b: moved 28 bytes of sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:avj54bhn2cj2 in 0.0113s via https (1 of 1 chunks, 0 resumed, after 1 failed holders)
+2026/11/09 23:14:17 work/ring-b done: exact/full quality 1.0000, device 5e-06s 3.02e-05J, host CPU 5e-06s
+--- PASS: TestMoveFallsBackToAnotherHolder (0.03s)
+2026/11/09 23:14:17 work/ring-b: moved 1500028 bytes of sha256:8a83012ba6a57d493bfc9f396f16baa2bcf8a481f114150addeee000661995ac from physis:qskwowark6kf in 0.636s via api-relay (4 of 6 chunks, 1 resumed, after 0 failed holders)
+2026/11/09 23:14:17 work/ring-b done: exact/full quality 1.0000, device 5e-06s 3.02e-05J, host CPU 5e-06s
+--- PASS: TestRelayOnlyHolderLargeMoveThenCompute (0.81s)
+2026/11/09 23:14:17 work/ring-b: moved 28 bytes of sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:qowuk4eqplml in 0.0117s via https (1 of 1 chunks, 0 resumed, after 0 failed holders)
+2026/11/09 23:14:18 work/ring-b: moved the result (4 bytes, sha256:7e6e4364e143b5710cd8cb04a7ee97b8c9c715d2b31dc6d60b58855013dea173) back to physis:qowuk4eqplml, acknowledged: true
+2026/11/09 23:14:18 work/ring-b done: exact/full quality 1.0000, device 5e-06s 3.02e-05J, host CPU 5e-06s
+--- PASS: TestResultMovedBack (0.04s)
+2026/11/09 23:14:18 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+2026/11/09 23:14:18 identity: quic on udp 127.0.0.1:7473
+2026/11/09 23:14:18 identity: homa on 127.0.0.1:7473
+--- PASS: TestExtraTransports (0.00s)
+PASS
+ok  	github.com/kuberoot-dev/physis/cmd/physis-agent	1.969s
+
+######## 5. one host, lnx2: loopback and netem on a veth pair (net.homa.hijack_tcp was switched on on this host at 23:10, during the 80 ms profile; section 6 reruns its Homa rows with it off)
+### host vm-instance-lnx2, kernel 6.17.0-42-generic, 2026-11-09T22:59:30Z; homa module: 1; mptcp: 1
+### hack/transport-bench.sh --netem -- -rounds 3
+== vm-instance-lnx2, loopback, no shaping
+2026/11/09 22:59:31 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+transport  via    bytes     round  seconds  MB/s
+https      https  33554432  1      1.095    30.6
+https      https  33554432  2      0.796    42.1
+https      https  33554432  3      0.833    40.3
+mptcp      mptcp  33554432  1      1.026    32.7
+mptcp      mptcp  33554432  2      1.024    32.8
+mptcp      mptcp  33554432  3      1.406    23.9
+quic       quic   33554432  1      0.901    37.3
+quic       quic   33554432  2      0.976    34.4
+quic       quic   33554432  3      0.987    34.0
+homa       homa   33554432  1      1.001    33.5
+homa       homa   33554432  2      0.977    34.3
+homa       homa   33554432  3      0.972    34.5
+== veth with netem: delay 1ms (each way)
+2026/11/09 22:59:45 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+transport  via    bytes    round  seconds  MB/s
+https      https  8388608  1      0.202    41.4
+https      https  8388608  2      0.255    32.9
+https      https  8388608  3      0.210    39.9
+mptcp      mptcp  8388608  1      0.140    59.9
+mptcp      mptcp  8388608  2      0.171    48.9
+mptcp      mptcp  8388608  3      0.217    38.7
+quic       quic   8388608  1      0.170    49.2
+quic       quic   8388608  2      0.141    59.4
+quic       quic   8388608  3      0.152    55.1
+homa       homa   8388608  1      0.276    30.4
+homa       homa   8388608  2      0.292    28.7
+homa       homa   8388608  3      0.330    25.4
+== veth with netem: delay 25ms (each way)
+2026/11/09 22:59:55 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+transport  via    bytes    round  seconds  MB/s
+https      https  8388608  1      1.581    5.3
+https      https  8388608  2      2.104    4.0
+https      https  8388608  3      1.966    4.3
+mptcp      mptcp  8388608  1      0.943    8.9
+mptcp      mptcp  8388608  2      1.044    8.0
+mptcp      mptcp  8388608  3      1.046    8.0
+quic       quic   8388608  1      1.274    6.6
+quic       quic   8388608  2      1.251    6.7
+quic       quic   8388608  3      1.330    6.3
+homa       homa   8388608  1      2.861    2.9
+homa       homa   8388608  2      2.839    3.0
+homa       homa   8388608  3      2.882    2.9
+== veth with netem: delay 25ms loss 1% (each way)
+2026/11/09 23:01:26 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+transport  via    bytes    round  seconds  MB/s
+https      https  8388608  1      13.407   0.6
+https      https  8388608  2      14.975   0.6
+https      https  8388608  3      10.644   0.8
+mptcp      mptcp  8388608  1      13.703   0.6
+mptcp      mptcp  8388608  2      5.038    1.7
+mptcp      mptcp  8388608  3      20.304   0.4
+quic       quic   8388608  1      12.511   0.7
+quic       quic   8388608  2      12.228   0.7
+quic       quic   8388608  3      9.098    0.9
+homa       homa   8388608  1      2.900    2.9
+homa       homa   8388608  2      2.886    2.9
+homa       homa   8388608  3      2.993    2.8
+== veth with netem: delay 80ms loss 2% (each way)
+2026/11/09 23:09:31 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+transport  via    bytes    round  seconds  MB/s
+https      https  8388608  1      70.768   0.1
+https      https  8388608  2      87.566   0.1
+https      https  8388608  3      57.271   0.1
+mptcp      mptcp  8388608  1      68.620   0.1
+mptcp      mptcp  8388608  2      86.117   0.1
+mptcp      mptcp  8388608  3      71.869   0.1
+quic       quic   8388608  1      54.168   0.2
+quic       quic   8388608  2      51.826   0.2
+quic       quic   8388608  3      52.827   0.2
+homa       -      -        1      0.407    error: identity: fetch bench from physis:2w4xkxhndglc: homa 10.199.0.2:7602: homa: recvmsg: connection timed out
+homa       -      -        2      0.405    error: identity: fetch bench from physis:2w4xkxhndglc: homa 10.199.0.2:7602: homa: recvmsg: connection timed out
+homa       -      -        3      0.409    error: identity: fetch bench from physis:2w4xkxhndglc: homa 10.199.0.2:7602: homa: recvmsg: connection timed out
+
+######## 6. Homa rows at 80 ms each way, rerun
+### rerun of the Homa rows, hijack_tcp=0 on the host, 2026-11-09T23:13:30Z
+2026/11/09 23:13:31 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+transport  via   bytes     round  seconds  MB/s
+homa       homa  33554432  1      1.058    31.7
+homa       homa  33554432  2      0.970    34.6
+== veth with netem: delay 80ms (each way)
+transport  via  bytes  round  seconds  MB/s
+homa       -    -      1      0.407    error: identity: fetch bench from physis:2w4xkxhndglc: homa 10.199.0.2:7602: homa: recvmsg: connection timed out
+homa       -    -      2      0.406    error: identity: fetch bench from physis:2w4xkxhndglc: homa 10.199.0.2:7602: homa: recvmsg: connection timed out
+2026/11/09 23:13:35 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+transport  via   bytes     round  seconds  MB/s
+homa       homa  33554432  1      1.130    29.7
+homa       homa  33554432  2      1.080    31.1
+== veth with netem: delay 80ms loss 2% (each way)
+transport  via  bytes  round  seconds  MB/s
+homa       -    -      1      0.406    error: identity: fetch bench from physis:2w4xkxhndglc: homa 10.199.0.2:7602: homa: recvmsg: connection timed out
+homa       -    -      2      0.410    error: identity: fetch bench from physis:2w4xkxhndglc: homa 10.199.0.2:7602: homa: recvmsg: connection timed out
+
+######## 7. across hosts, lnx1 (6.8) -> lnx2
+### client vm-instance-lnx1 6.8.0-147-generic -> server vm-instance-lnx2 6.17.0-42-generic (10.244.19.49), 2026-11-09T23:06:10Z, source HEAD 64d4ab3
+5 packets transmitted, 5 received, 0% packet loss, time 4070ms
+rtt min/avg/max/mdev = 0.562/1.211/3.534/1.163 ms
+== vm-instance-lnx1 -> 10.244.19.49
+2026/11/09 23:06:24 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+transport  via    bytes     round  seconds  MB/s
+https      https  33554432  1      2.006    16.7
+https      https  33554432  2      1.659    20.2
+https      https  33554432  3      1.308    25.6
+mptcp      mptcp  33554432  1      1.097    30.6
+mptcp      mptcp  33554432  2      1.314    25.5
+mptcp      mptcp  33554432  3      1.313    25.6
+quic       quic   33554432  1      1.962    17.1
+quic       quic   33554432  2      1.904    17.6
+quic       quic   33554432  3      1.913    17.5
+homa       -      -         -      -        not available: homa: not available: socket(AF_INET6, SOCK_DGRAM, IPPROTO_HOMA): protocol not supported; kernel module homa is not loaded
+(this file was lost in the reboot of lnx1; the text above is the terminal output of the run, copied verbatim)
+
+######## 8. across hosts, lnx1 (6.17, Homa) -> lnx2 (6.17, Homa)
+### client vm-instance-lnx1 6.17.0-42-generic, homa loaded: 1 -> server vm-instance-lnx2 6.17.0-42-generic, homa loaded (10.244.19.49), 2026-11-09T23:08:48Z, source 64d4ab3
+5 packets transmitted, 5 received, 0% packet loss, time 4079ms
+rtt min/avg/max/mdev = 0.509/0.705/1.116/0.213 ms
+== vm-instance-lnx1 -> 10.244.19.49
+2026/11/09 23:09:08 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+transport  via    bytes     round  seconds  MB/s
+https      https  33554432  1      1.922    17.5
+https      https  33554432  2      1.580    21.2
+https      https  33554432  3      1.529    21.9
+https      https  33554432  4      1.784    18.8
+https      https  33554432  5      1.530    21.9
+mptcp      mptcp  33554432  1      1.133    29.6
+mptcp      mptcp  33554432  2      1.430    23.5
+mptcp      mptcp  33554432  3      1.383    24.3
+mptcp      mptcp  33554432  4      1.326    25.3
+mptcp      mptcp  33554432  5      1.487    22.6
+quic       quic   33554432  1      1.836    18.3
+quic       quic   33554432  2      1.748    19.2
+quic       quic   33554432  3      1.511    22.2
+quic       quic   33554432  4      1.626    20.6
+quic       quic   33554432  5      1.951    17.2
+homa       -      -         1      0.410    error: identity: fetch bench from physis:2w4xkxhndglc: homa 10.244.19.49:7602: homa: recvmsg: connection timed out
+homa       -      -         2      0.406    error: identity: fetch bench from physis:2w4xkxhndglc: homa 10.244.19.49:7602: homa: recvmsg: connection timed out
+homa       -      -         3      0.406    error: identity: fetch bench from physis:2w4xkxhndglc: homa 10.244.19.49:7602: homa: recvmsg: connection timed out
+homa       -      -         4      0.409    error: identity: fetch bench from physis:2w4xkxhndglc: homa 10.244.19.49:7602: homa: recvmsg: connection timed out
+homa       -      -         5      0.409    error: identity: fetch bench from physis:2w4xkxhndglc: homa 10.244.19.49:7602: homa: recvmsg: connection timed out
+### native Homa across hosts: tcpdump -ni enp1s0 "ip proto 146" during one fetch attempt
+### on lnx1 (sender):
+23:09:49.539621 IP 10.244.19.48 > 10.244.19.49:  ip-proto-146 258
+23:09:49.544683 IP 10.244.19.48 > 10.244.19.49:  ip-proto-146 37
+23:09:49.549787 IP 10.244.19.48 > 10.244.19.49:  ip-proto-146 37
+23:09:49.554957 IP 10.244.19.48 > 10.244.19.49:  ip-proto-146 37
+23:09:49.560185 IP 10.244.19.48 > 10.244.19.49:  ip-proto-146 37
+23:09:49.565427 IP 10.244.19.48 > 10.244.19.49:  ip-proto-146 37
+23:09:49.570664 IP 10.244.19.48 > 10.244.19.49:  ip-proto-146 37
+23:09:49.575896 IP 10.244.19.48 > 10.244.19.49:  ip-proto-146 37
+23:09:49.581128 IP 10.244.19.48 > 10.244.19.49:  ip-proto-146 37
+23:09:49.586358 IP 10.244.19.48 > 10.244.19.49:  ip-proto-146 37
+10 packets captured
+### on lnx2 (receiver), same kind of attempt a few seconds earlier:
+0 packets captured
+0 packets received by filter
+
+### echo 1 > /proc/sys/net/homa/hijack_tcp on both hosts, server restarted (new sockets)
+### transport-bench -peer 10.244.19.49 -port 7600 -transports homa
+homa       homa  33554432  1      24.887   1.3
+homa       homa  33554432  2      24.851   1.4
+### same with -chunk 65536 and -chunk 262144
+homa       homa  33554432  1      63.229   0.5
+homa       homa  33554432  1      24.195   1.4
+### /proc/sys/net/homa on lnx1: link_mbps 25000, max_gso_size 1000, gso_force_software 0
+### sudo cat /proc/net/homa_metrics (non-zero resend/DATA rows, one block per core), lnx2 (server):
+packets_sent_DATA                             78779 DATA packets sent
+packets_sent_RESEND                             669 RESEND packets sent
+packets_rcvd_DATA                             52136 DATA packets received
+packets_rcvd_RESEND                             766 RESEND packets received
+resent_packets                                63832 DATA packets sent in response to RESENDs
+resent_discards                               39971 Resent packets discarded because data already received
+resent_packets_used                              37 Retransmitted packets that were actually used
+packets_sent_DATA                             94213 DATA packets sent
+packets_sent_RESEND                             732 RESEND packets sent
+packets_rcvd_DATA                             81316 DATA packets received
+packets_rcvd_RESEND                            1016 RESEND packets received
+resent_packets                                77321 DATA packets sent in response to RESENDs
+resent_discards                               65093 Resent packets discarded because data already received
+### lnx1 (client):
+packets_sent_DATA                               215 DATA packets sent
+packets_sent_RESEND                          115615 RESEND packets sent
+packets_rcvd_DATA                                29 DATA packets received
+packets_rcvd_RESEND                              10 RESEND packets received
+packets_sent_DATA                               228 DATA packets sent
+packets_sent_RESEND                          147249 RESEND packets sent
+packets_rcvd_DATA                                21 DATA packets received
+packets_rcvd_RESEND                               9 RESEND packets received
+packets_sent_DATA                               227 DATA packets sent
+packets_sent_RESEND                          100507 RESEND packets sent
+packets_rcvd_DATA                                14 DATA packets received
+### (lnx2 counters include the loopback and veth runs of sections 5-6)
+### hijack_tcp was set back to 0 on lnx2 after this run.
+
+######## 9. tests, lnx1, kernel 6.17 + Homa, after the second merge of main (source a57a5cc)
+### host vm-instance-lnx1, kernel 6.17.0-42-generic, 2026-11-09T23:20:57Z, go version go1.26.5 linux/amd64
+### lsmod | grep homa
+homa                  565248  0
+### sysctl net.mptcp.enabled
+net.mptcp.enabled = 1
+### go vet ./pkg/identity ./cmd/physis-agent ./hack/transport-bench
+go: downloading github.com/spiffe/go-spiffe/v2 v2.9.0
+go: downloading google.golang.org/grpc v1.82.1
+go: downloading google.golang.org/protobuf v1.36.12
+go: downloading google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa
+vet ok
+### go test -race -count=1 -v ./pkg/identity ./cmd/physis-agent (RUN lines dropped)
+--- PASS: TestBundleStoreAndForward (0.11s)
+--- PASS: TestBundleExpires (0.00s)
+    serve.go:241: identity: keeping bundle x from physis:s46xdkt4qsfr: disk full (will retry)
+--- PASS: TestBundleWaitsForAllParts (0.11s)
+    serve.go:241: identity: dropped a bundle part claiming physis:w44fyjmytrtx: identity: peer did not prove the key behind the identity: relay message claims physis:w44fyjmytrtx
+    serve.go:241: identity: dropped bundle eu from physis:w44fyjmytrtx: parts do not make the object they claim
+--- PASS: TestBundleRefusedAndForged (0.01s)
+    chunked_test.go:123: 64 MiB moved in 256 chunks, live heap grew by at most 2.5 MiB
+--- PASS: TestFetchIntoLargerThanMemory (5.65s)
+--- PASS: TestFetchIntoResumes (0.15s)
+    serve.go:241: identity: physis:vamuy5llxqsg asked via relay for sha256:09d66e0d0134607b7d4a2ee4c82b2c06f79f993261bfccf567e69466a99b348d: identity: content does not match its digest: chunk 3 of sha256:09d66e0d0134607b7d4a2ee4c82b2c06f79f993261bfccf567e69466a99b348d no longer matches its manifest
+    serve.go:241: identity: stream sha256:09d66e0d0134607b7d4a2ee4c82b2c06f79f993261bfccf567e69466a99b348d to physis:vamuy5llxqsg: identity: content does not match its digest: chunk 3 of sha256:09d66e0d0134607b7d4a2ee4c82b2c06f79f993261bfccf567e69466a99b348d no longer matches its manifest
+--- PASS: TestCorruptedChunkDetected (0.25s)
+    chunked_test.go:338: 81 chunks through the mailbox, at most 4 messages in it at once
+--- PASS: TestStreamMoveThroughMailbox (2.92s)
+    chunked_test.go:382: resumed after: [identity: the stream of sha256:9f47723583509c06bd17d9328bf32d974a22ec2523ebdb5ee4941d452fac892e from physis:jx4yccwwurdp stalled]
+--- PASS: TestStreamResumesAfterHolderRestart (0.83s)
+    serve.go:241: identity: refused a stream from physis:txvizywaxaqe: identity: too large for the relay: 16777217 bytes, this receiver takes at most 1048576
+    serve.go:241: identity: stream big refused by physis:knjytqfyjeid: identity: too large for the relay: 16777217 bytes, this receiver takes at most 1048576
+--- PASS: TestPushStream (3.23s)
+--- PASS: TestLocalStoreFilesAndMigration (0.01s)
+    serve.go:241: identity: physis:yvxej3hxrfo7 asked for sha256:d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa: identity: no such object
+--- PASS: TestFetchByDigest (0.06s)
+--- PASS: TestIsDigest (0.00s)
+--- PASS: TestDirStoreByContent (0.00s)
+    serve.go:241: identity: physis:4kfpxzhxkqy3 asked via relay for sha256:d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa: identity: no such object
+--- PASS: TestFetchByDigestThroughRelay (0.32s)
+--- PASS: TestAddressRoundTrip (0.00s)
+--- PASS: TestAddressRejectsMalformed (0.00s)
+--- PASS: TestChallengeResponse (0.00s)
+--- PASS: TestResolve (0.00s)
+--- PASS: TestAllowSend (0.00s)
+    locate_test.go:70: localhost round trip 1.001088ms: the target is within 100.0 km of the anchor
+--- PASS: TestLocateChallenge (0.07s)
+--- PASS: TestLocateChallengeMustBeSignedByPeer (0.03s)
+--- PASS: TestOutboxReleasesAtWindow (0.01s)
+    serve.go:241: identity: bundle dataset for physis:onte7ucin45f expired waiting for its link's window
+--- PASS: TestOutboxExpiryAndPolicy (0.01s)
+--- PASS: TestResumeDigest (0.06s)
+--- PASS: TestPrekeyForwardSecrecy (0.04s)
+--- PASS: TestPrekeyHeaderIsSigned (0.01s)
+--- PASS: TestPrekeysPublished (0.01s)
+--- PASS: TestPrekeyRotation (0.02s)
+    serve.go:241: identity: dropped a bundle part claiming physis:v2oh5stnckeg: identity: the prekey this message was sealed to is erased
+    serve.go:241: identity: dropped a bundle part claiming physis:v2oh5stnckeg: identity: the prekey this message was sealed to is erased
+--- PASS: TestPrekeyBundleThroughRelay (0.10s)
+--- PASS: TestPrekeyFilesArePrivate (0.00s)
+    serve.go:241: identity: physis:mt4lzysivcxh asked for missing over rpc: identity: no such object
+    serve.go:241: identity: physis:7ulvzajcir2k asked for dataset over rpc: identity: refused by policy: physis:7ulvzajcir2k (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:241: identity: physis:aamog2rshoht asked for dataset over rpc: identity: refused by policy: identity: not held by any substrate: physis:aamog2rshoht
+--- PASS: TestRPCSessionEndToEnd (0.03s)
+--- PASS: TestRPCSessionRefusesWrongPeer (0.01s)
+--- PASS: TestRPCSessionTamperingAndReplay (0.01s)
+--- PASS: TestRPCSessionRecoversFromLostSession (0.01s)
+--- PASS: TestRPCSessionLimit (0.56s)
+--- PASS: TestBoxKeyIsStableAndSigned (0.01s)
+--- PASS: TestSealOpen (0.01s)
+    transfer_test.go:113: retried after: https 127.0.0.1:34761: Get "https://127.0.0.1:34761/physis/v1/objects/dataset": identity: endpoint is held by another identity: wanted physis:mocbdv7xk6va, found physis:4jgrpdw4yjiy
+--- PASS: TestFetchFollowsIdentityAcrossMove (0.05s)
+--- PASS: TestFetchRefusesWrongPeer (0.02s)
+    serve.go:241: identity: physis:lzvxxqzu7idu asked for open: identity: refused by policy: identity: not held by any substrate: physis:lzvxxqzu7idu
+    serve.go:241: identity: physis:4ga75psyjyn4 asked for eu-only: identity: refused by policy: physis:4ga75psyjyn4 (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:241: identity: physis:biblgslkao55 asked for eu-only: identity: refused by policy: the path fr-gb-ie crosses jurisdiction UK
+    serve.go:241: identity: physis:biblgslkao55 asked for open: identity: refused by policy: links unknown: api down
+    serve.go:241: identity: physis:biblgslkao55 asked for missing: identity: no such object
+--- PASS: TestServerAuthenticatesCaller (0.08s)
+--- PASS: TestFetchSmallAndEmptyObjects (0.03s)
+--- PASS: TestFetchDetectsChangedObject (0.02s)
+    serve.go:241: identity: physis:vlpmc34hpiy5 asked via relay for small: identity: refused by policy: physis:vlpmc34hpiy5 (substrate gb) is under jurisdiction "UK", the data allows [EU]
+--- PASS: TestRelayFallback (0.33s)
+--- PASS: TestRelayWhenDirectFails (0.13s)
+    serve.go:241: identity: dropped a relay request claiming physis:z3phyzb4q6eq: identity: peer did not prove the key behind the identity: relay message claims physis:z3phyzb4q6eq
+--- PASS: TestRelayRejectsForgery (0.21s)
+2026/11/09 23:21:23 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+    transport_e2e_test.go:58: between zones FR and DE: quic, then https
+--- PASS: TestQUICEndToEnd (0.06s)
+--- PASS: TestQUICRefusesWrongPeer (0.04s)
+    serve.go:241: identity: physis:muxwwmggoife asked for open: identity: refused by policy: identity: not held by any substrate: physis:muxwwmggoife
+    serve.go:241: identity: physis:ehlcvehflpq5 asked for eu-only: identity: refused by policy: physis:ehlcvehflpq5 (substrate gb) is under jurisdiction "UK", the data allows [EU]
+    serve.go:241: identity: physis:ehlcvehflpq5 asked for missing: identity: no such object
+--- PASS: TestQUICServerAuthenticatesCaller (0.07s)
+--- PASS: TestTCPPreferredInZone (0.01s)
+    transport_e2e_test.go:153: retried after: quic 127.0.0.1:40143: Get "https://127.0.0.1:40143/physis/v1/objects/dataset": timeout: no recent network activity
+--- PASS: TestFallbackWhenTransportFails (1.13s)
+    --- PASS: TestFallbackWhenTransportFails/dead_from_the_start (0.34s)
+    --- PASS: TestFallbackWhenTransportFails/dies_mid-transfer (0.36s)
+    --- PASS: TestFallbackWhenTransportFails/all_fail (0.42s)
+    transport_e2e_test.go:216: multipath TCP is available here; see TestMPTCPNegotiated
+--- SKIP: TestMPTCPFallsBackToTCP (0.00s)
+    transport_e2e_test.go:248: Homa is loaded on this host
+--- SKIP: TestHomaUnavailableFallsBack (0.00s)
+    transport_e2e_test.go:317: after QUIC died: 11 chunks, 1 retries, first failure: quic 127.0.0.1:55523: Get "https://127.0.0.1:55523/physis/v1/objects/sha256:1d730700e7a75b7a472276b36d1231054b1afe3e1809dd6ee91f17c7eb9b9034": timeout: no recent network activity
+--- PASS: TestFetchIntoOverQUIC (0.71s)
+--- PASS: TestMPTCPNegotiated (0.02s)
+--- PASS: TestHomaLoopback (0.37s)
+    transport_select_test.go:78: same zone DE: homa, then https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: https, then quic (skipped homa: not usable here; mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: https, then quic (skipped homa: the peer does not offer it)
+    transport_select_test.go:78: between zones FR and DE: quic, then https (skipped mptcp: one path (here 1, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: between zones FR and DE, 3 paths here and 2 at the peer: mptcp, then quic, then https (skipped homa: for use inside one data centre only)
+    transport_select_test.go:78: same zone DE, 2 paths here and 2 at the peer: homa, then mptcp, then https, then quic
+    transport_select_test.go:78: between zones FR and DE: quic, then https (skipped mptcp: one path (here 2, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: between zones FR and DE, 2 paths here and 2 at the peer: quic, then https (skipped mptcp: not usable here; homa: for use inside one data centre only)
+    transport_select_test.go:78: locality unknown: https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: zones DE-1 and DE-2 joined by link campus at 0.0001s: homa, then https, then quic (skipped mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: between zones DE-1 and DE-2: quic, then https (skipped mptcp: one path (here 1, peer 1); homa: for use inside one data centre only)
+    transport_select_test.go:78: same zone DE: https (skipped homa: the peer does not offer it; quic: the peer does not offer it; mptcp: one path (here 1, peer 1))
+    transport_select_test.go:78: same zone DE: no direct transport in common (skipped homa: the peer does not offer it; quic: the peer does not offer it)
+--- PASS: TestChoose (0.00s)
+    --- PASS: TestChoose/same_zone,_both_have_homa (0.00s)
+    --- PASS: TestChoose/same_zone,_no_homa_here (0.00s)
+    --- PASS: TestChoose/same_zone,_peer_without_homa (0.00s)
+    --- PASS: TestChoose/between_zones (0.00s)
+    --- PASS: TestChoose/between_zones,_several_paths (0.00s)
+    --- PASS: TestChoose/same_zone,_several_paths (0.00s)
+    --- PASS: TestChoose/several_paths_here,_one_at_the_peer (0.00s)
+    --- PASS: TestChoose/several_paths,_no_mptcp_here (0.00s)
+    --- PASS: TestChoose/locality_unknown (0.00s)
+    --- PASS: TestChoose/low-latency_link_counts_as_one_data_centre (0.00s)
+    --- PASS: TestChoose/slow_link_does_not (0.00s)
+    --- PASS: TestChoose/mptcp_listener_serves_tcp_too (0.00s)
+    --- PASS: TestChoose/relay_only (0.00s)
+--- PASS: TestSessionsDemoteFailedTransport (0.00s)
+PASS
+ok  	github.com/kuberoot-dev/physis/pkg/identity	18.978s
+2026/11/09 23:21:14 work/ring-b refused by dest: submission: signed submissions are required: spec.submission is missing
+2026/11/09 23:21:14 work/ring-c refused by dest: submission: spec.submission: the signature does not verify for physis:2awpfeoh6g4r
+2026/11/09 23:21:14 work/ring-d refused by dest: submission: the mandate does not delegate to physis:lqap275cqgwkny2szznuodmyfob6wdhqwx3ehj2achyv6yejafv6bly
+2026/11/09 23:21:14 work/ring-e: moved 28 bytes of sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:r7dvnicgclse in 0.0127s via https (1 of 1 chunks, 0 resumed, after 0 failed holders)
+2026/11/09 23:21:14 work/ring-e done: exact/full quality 1.0000, device 5e-06s 3.02e-05J, host CPU 5e-06s
+--- PASS: TestAgentChecksTheSubmission (0.05s)
+2026/11/09 23:21:14 local level: anneal/w300 reached 0.990 with bound 0.00 over 10 own runs; running w3000 instead
+--- PASS: TestLocalLevelRaisesEffort (0.00s)
+2026/11/09 23:21:14 work/ring-b: moved 28 bytes of sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:5b5k2kmsvvdt in 0.00976s via https (1 of 1 chunks, 0 resumed, after 0 failed holders)
+2026/11/09 23:21:14 work/ring-b done: exact/full quality 1.0000, device 4e-06s 2.42e-05J, host CPU 4e-06s
+--- PASS: TestMoveByIdentityThenCompute (0.02s)
+2026/11/09 23:21:14 work/ring-b: moving sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:6djzwvgzxh2m failed: identity: content does not match its digest: asked for sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc in chunks of 262144, the manifest is of sha256:6b6395dbd2cf58ead2345f232fbf1e1647fb78a3b0f89d499c919d39d9d9069c in chunks of 262
+2026/11/09 23:21:14 work/ring-b: move failed (DataCorrupt): identity: content does not match its digest: asked for sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc in chunks of 262144, the manifest is of sha256:6b6395dbd2cf58ead2345f232fbf1e1647fb78a3b0f89d499c919d39d9d9069c in chunks of 262144; returning it to the pool
+--- PASS: TestCorruptedHolderFailsTheMoveNotTheComputation (0.01s)
+2026/11/09 23:21:14 identity: physis:5kppkjxafwal asked for the manifest of sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc: identity: refused by policy: physis:5kppkjxafwal (substrate dest) is under jurisdiction "EU", the data allows [CH]
+2026/11/09 23:21:14 work/ring-b: moving sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:rphg2c3vebqy failed: identity: refused by policy: physis:5kppkjxafwal (substrate dest) is under jurisdiction "EU", the data allows [CH]
+2026/11/09 23:21:14 work/ring-b: move failed (MoveRefused): identity: refused by policy: physis:5kppkjxafwal (substrate dest) is under jurisdiction "EU", the data allows [CH]; returning it to the pool
+--- PASS: TestHolderPolicyRefusesTheMove (0.01s)
+--- PASS: TestClaimAtMoveStart (0.00s)
+2026/11/09 23:21:14 work/ring-b: moving sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:5jnkwoc6ex5t failed: identity: content does not match its digest: asked for sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc in chunks of 262144, the manifest is of sha256:6b6395dbd2cf58ead2345f232fbf1e1647fb78a3b0f89d499c919d39d9d9069c in chunks of 262
+2026/11/09 23:21:14 work/ring-b: moved 28 bytes of sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:vd2ggqhbmkqh in 0.0113s via https (1 of 1 chunks, 0 resumed, after 1 failed holders)
+2026/11/09 23:21:14 work/ring-b done: exact/full quality 1.0000, device 6e-06s 3.63e-05J, host CPU 6e-06s
+--- PASS: TestMoveFallsBackToAnotherHolder (0.03s)
+2026/11/09 23:21:15 work/ring-b: moved 1500028 bytes of sha256:8a83012ba6a57d493bfc9f396f16baa2bcf8a481f114150addeee000661995ac from physis:udyvpznmiaqy in 0.626s via api-relay (4 of 6 chunks, 1 resumed, after 0 failed holders)
+2026/11/09 23:21:15 work/ring-b done: exact/full quality 1.0000, device 1.3e-05s 7.85e-05J, host CPU 1.3e-05s
+--- PASS: TestRelayOnlyHolderLargeMoveThenCompute (0.82s)
+2026/11/09 23:21:15 work/ring-b: moved 28 bytes of sha256:0dae027754a92c7a9ab78c5005e1c6ac96aada68058cb4cdcd0046bfb9a569bc from physis:thlz46ofn4pv in 0.0155s via https (1 of 1 chunks, 0 resumed, after 0 failed holders)
+2026/11/09 23:21:15 work/ring-b: moved the result (4 bytes, sha256:7e6e4364e143b5710cd8cb04a7ee97b8c9c715d2b31dc6d60b58855013dea173) back to physis:thlz46ofn4pv, acknowledged: true
+2026/11/09 23:21:15 work/ring-b done: exact/full quality 1.0000, device 5e-06s 3.02e-05J, host CPU 5e-06s
+--- PASS: TestResultMovedBack (0.05s)
+    issuer.go:95: svid: issued spiffe://physis.test/substrate/iisebi6ffqt36rfusekkv4vhrvgpevgh4udegxkpaocavjgjqbne6hi to physis:iisebi6ffqt3 until 2026-11-10T00:21:15Z
+    issuer.go:95: svid: issued spiffe://physis.test/workload/team/job to physis:iisebi6ffqt3 until 2026-11-10T00:21:15Z
+--- PASS: TestAgentKeepsItsSVIDs (0.04s)
+2026/11/09 23:21:15 failed to sufficiently increase receive buffer size (was: 208 kiB, wanted: 7168 kiB, got: 416 kiB). See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.
+2026/11/09 23:21:15 identity: quic on udp 127.0.0.1:7473
+2026/11/09 23:21:15 identity: homa on 127.0.0.1:7473
+--- PASS: TestExtraTransports (0.00s)
+2026/11/09 23:21:15 move: the window closed at 2026-11-09T23:21:15Z; continuing in the next
+--- PASS: TestChunkedMoveSplitAcrossWindows (0.72s)
+2026/11/09 23:21:16 move: the window closed at 2026-11-09T23:21:16Z; continuing in the next
+2026/11/09 23:21:17 move: the window closed at 2026-11-09T23:21:17Z; continuing in the next
+--- PASS: TestMoveSplitAcrossWindows (0.69s)
+PASS
+ok  	github.com/kuberoot-dev/physis/cmd/physis-agent	3.475s
