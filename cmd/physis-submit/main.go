@@ -241,6 +241,7 @@ func sign(args []string) error {
 func verify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ExitOnError)
 	file := fs.String("receipt", "", "the receipt, JSON: a Receipt object or its spec")
+	key := fs.String("key", "", "the substrate's published key (hex, its status.publicKey): check the substrate's signature over the receipt against it")
 	fs.Parse(args)
 	b, err := os.ReadFile(*file)
 	if err != nil {
@@ -254,6 +255,15 @@ func verify(args []string) error {
 		r = obj.Spec
 	} else if err := json.Unmarshal(b, r); err != nil {
 		return err
+	}
+	if *key != "" {
+		if err := receipt.Verify(r, *key); err != nil {
+			return fmt.Errorf("%s: %w", r.Problem, err)
+		}
+		fmt.Printf("%s: receipt %d of substrate %s: signed by its key %s..., signature verifies\n", r.Problem, r.Seq, r.Substrate, (*key)[:12])
+		if r.Workload == "" {
+			return nil
+		}
 	}
 	if r.Workload == "" {
 		return errors.New("the receipt records no signed submission")
