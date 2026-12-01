@@ -1,0 +1,10 @@
+# Helpers for the live screencasts (docs/img/live): every command shown is
+# typed and then run against the stand at recording time, nothing replays
+# saved output. Comments are Russian, for the Russian articles.
+# Record: hack/demos/live/rec.sh <scene>
+say() { printf '\n\033[1;36m# %s\033[0m\n' "$*"; sleep "${SAY_PAUSE:-2}"; }
+type_out() { local s="$1" i; for ((i=0; i<${#s}; i++)); do printf '%s' "${s:i:1}"; sleep 0.012; done; }
+show() { printf '\033[1;33m$ '; type_out "$*"; printf '\033[0m\n'; sleep 0.4; eval "$@"; sleep "${SHOW_PAUSE:-3}"; }
+quiet() { eval "$@" >/dev/null 2>&1; }
+D=${D:-out/workshop}
+export KUBECONFIG=$PWD/$D/cluster.kubeconfig
