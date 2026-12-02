@@ -57,3 +57,24 @@ zones: [DE, FR, PL, GB]
 kubectl -n demo get problem classify-q095-133420 -o yaml | sed -n '/^spec:/,/^status:/p' | grep -v status:
 kubectl -n demo get problems -o custom-columns=PROBLEM:.metadata.name,TARGET:.spec.quality,PHASE:.status.phase,PHYSICS:.status.plan.physics,ALGORITHM:.status.plan.algorithm,JOULES:.status.plan.joules | grep -E 'PROBLEM|classify-.*-133420'
 ```
+
+## ov-receipt — квитанция и проверка подписи
+
+- Файлы: [ov-receipt.gif](ov-receipt.gif), [ov-receipt.png](ov-receipt.png).
+- Дата: 2026-12-02T13:36:45+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
+- Полностью живой сюжет: чтение квитанции из API, offline verify с явным ключом, изменение копии и повторная проверка с отказом.
+- GIF: 38.29 с, 356049 байт. PNG — финальный кадр.
+- Для цитирования: «Подпись квитанции G11 проверяется опубликованным ключом adiabatic-fr. После изменения deviceJoules с 0,00168 на 0,001 проверяющий отвечает bad signature.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh ov-receipt 1`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/ov-receipt.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+kubectl -n demo get problem maxcut-g11-132739 -o custom-columns=PHASE:.status.phase,SUBSTRATE:.status.claimedBy,RECEIPT:.status.result.receipt
+kubectl -n demo get receipt maxcut-g11-132739-adiabatic-fr-1 -o json | jq '.spec | {problem, substrate, seq, quality, deviceJoules, gco2, key: .key[0:16], signature: .signature[0:24]}'
+kubectl -n demo get receipt maxcut-g11-132739-adiabatic-fr-1 -o json > out/live/receipt.json; KEY=$(kubectl get substrate adiabatic-fr -o jsonpath='{.status.publicKey}'); echo $KEY
+physis-submit verify -receipt out/live/receipt.json -key $KEY
+jq '.spec.deviceJoules = 0.001' out/live/receipt.json > out/live/receipt-tampered.json
+physis-submit verify -receipt out/live/receipt-tampered.json -key $KEY
+```
