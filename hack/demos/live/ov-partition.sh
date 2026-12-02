@@ -9,7 +9,7 @@ if [ "${1:-}" = prep ]; then
 fi
 quiet "kubectl create namespace $NS"
 subs=$(kubectl -n physis-system get pods -l app=physis-agent -o wide --no-headers | awk -v w=$WORKER '$7==w {print $1}' | sed -E 's/^agent-(.*)-[a-z0-9]+-[a-z0-9]+$/\1/' | paste -sd'|' -)
-stream() { for i in $(seq 1 60); do printf 'apiVersion: physis.kuberoot.dev/v1alpha1\nkind: Problem\nmetadata: {name: p%s, namespace: %s}\nspec: {class: maxcut, instance: {gset: G11}, quality: 0.97, confidence: 0.9, deadlineSeconds: 600, policy: min-energy}\n' $i $NS | kubectl apply -f - >/dev/null; sleep 2; done; }
+stream() { for i in $(seq 1 60); do printf 'apiVersion: physis.kuberoot.dev/v1alpha1\nkind: Problem\nmetadata: {name: p%s, namespace: %s}\nspec: {class: maxcut, instance: {gset: G11}, quality: 0.97, confidence: 0.9, deadlineSeconds: 600, policy: min-carbon, physics: [cpu], zones: [FR, DE]}\n' $i $NS | kubectl apply -f - >/dev/null; sleep 2; done; }
 count() { kubectl -n $NS get problems -o jsonpath='{range .items[*]}{.status.claimedBy}{"\n"}{end}' | awk -v re="^($subs)$" 'NF{ if ($0 ~ re) w++; else o++ } END {printf "взяли подложки отрезанного узла: %d   остальных узлов: %d\n", w, o}'; }
 say "На рабочем узле $WORKER работают агенты подложек: $(echo $subs | tr '|' ' ')."
 say "Запускается поток из 60 задач, по одной каждые две секунды."
@@ -42,6 +42,8 @@ say "Связь вернулась. Работа, взятая до разрыв
 sleep 30; show count
 wait $S; sleep 20
 show "kubectl -n $NS get problems --no-headers | awk '{print \$2}' | sort | uniq -c"
+say "Невзятые задачи молчавшего cpu-fr перепланированы на доступную подложку."
+show "kubectl -n $NS get problems -o json | jq -r '.items[] | select((.status.replans // 0)>0) | [.metadata.name,.status.claimedBy,.status.replans,.status.phase] | @tsv' | head -6"
 show "kubectl -n kube-system logs cut-$STAMP"
 R=$(kubectl -n "$NS" get problem slow-batch -o jsonpath='{.status.result.receipt}')
 show "kubectl -n $NS get receipt $R -o json | jq '{problem: .spec.problem, finished: .spec.finished, reported: .metadata.creationTimestamp}'"
