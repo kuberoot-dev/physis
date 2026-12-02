@@ -12,11 +12,13 @@ import (
 	"bufio"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/kuberoot-dev/physis/pkg/device"
 	"github.com/kuberoot-dev/physis/pkg/devicelink"
@@ -112,6 +114,12 @@ func loadKey(dir string) (ed25519.PrivateKey, error) {
 	if err := os.WriteFile(p, priv, 0o600); err != nil {
 		return nil, fmt.Errorf("device key: %w", err)
 	}
+	fingerprint := sha256.Sum256(priv.Public().(ed25519.PublicKey))
+	location := "device core"
+	if runtime.GOOS == "wasip1" {
+		location = "WASI sandbox"
+	}
+	fmt.Fprintf(os.Stderr, "INFO generated substrate key inside %s: sha256:%x\n", location, fingerprint)
 	return priv, nil
 }
 
