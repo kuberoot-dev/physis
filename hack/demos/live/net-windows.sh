@@ -42,4 +42,3 @@ problem net-move cut-$RUN "{\"class\":\"classify\",\"instance\":{\"digits\":{\"s
 wait_phase net-move cut-$RUN 'Succeeded|Failed|Rejected' 60 >/dev/null
 show "kubectl -n net-move get problem cut-$RUN -o json | jq -r '.status.phase, (.status.reasonCodes|join(\" \")), (.status.reasons[] | select(test(\"$WL\")))' | fold -w 98"
 quiet "kubectl patch link $WL --type merge -p '{\"spec\":{\"windows\":null,\"disrupted\":null}}'"
-
