@@ -325,25 +325,30 @@ kubectl -n net-signed get receipt signed-145854-cpu-fr-125 -o json > out/live/ed
 physis-submit verify -receipt out/live/edge/signed/receipt-145854.json | fold -w 98
 ```
 
-## net-mailbox-policy — проверки API от имени ServiceAccount
+## net-mailbox-policy — пересъёмка
 
 - Файлы: [net-mailbox-policy.gif](net-mailbox-policy.gif), [net-mailbox-policy.png](net-mailbox-policy.png).
-- Дата: 2026-12-02T15:07:05+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
-- Полностью живые запросы с impersonation ServiceAccounts. Это проверка API-допуска синтетического Message (payload/signature AA==), а не криптографии; cpu-de временно остановлен, чтобы не забрал тестовое письмо, и затем восстановлен.
-- GIF: 32.53 с, 750468 байт. PNG — финальный кадр.
-- Для цитирования: «Собственное письмо создано и удалено получателем. Подделка отправителя и чужое удаление отвергнуты physis-mailbox; чужой substrates/status отвергнут RBAC.».
-- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh net-mailbox-policy 1.5`.
-  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/net-mailbox-policy.sh).
+- Дата: 2026-12-02T15:55:04+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
+- В кадре cat полного Message manifest и полные kubectl --as=system:serviceaccount:physis-system:… команды. Свой sender принят; forged sender и чужое удаление отклонены admission policy; чужой substrate/status отклонён RBAC; получатель удалил письмо. Синтетические payload/signature проверяют допуск API, не криптографическую доставку. GIF оптимизирован до 64 цветов.
+- PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 1056419 байт.
+- Сценарий: [код](../../../hack/demos/live/net-mailbox-policy.sh).
 
-Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+Точные команды в кадре:
 
 ```sh
-kubectl get validatingadmissionpolicies
-msg m-fr-to-de-150705 physis:h3wy66l4gbo66iqsq6vw7fy5tf2evmb7kwdotaliooiwpdioppcn55q physis:27neyk4ylgp57ljt4g47e6bcoi7qc6tm3jvjyni7fsvglxxqjuhlffa 27neyk4ylgp57ljt4g47e6bcoi7qc6tm3jvjyni7fsvglxxqjuhlffa | as physis-agent-cpu-fr create -f -
-msg m-forged-150705 physis:h3wy66l4gbo66iqsq6vw7fy5tf2evmb7kwdotaliooiwpdioppcn55q physis:27neyk4ylgp57ljt4g47e6bcoi7qc6tm3jvjyni7fsvglxxqjuhlffa 27neyk4ylgp57ljt4g47e6bcoi7qc6tm3jvjyni7fsvglxxqjuhlffa | as physis-agent-cpu-pl create -f - 2>&1 | fold -w 98
-as physis-agent-cpu-pl -n physis-system delete message m-fr-to-de-150705 2>&1 | fold -w 98
-as physis-agent-cpu-pl patch substrate cpu-fr --subresource=status --type merge -p '{"status":{"boxKey":"00"}}' 2>&1 | fold -w 98
-as physis-agent-cpu-de -n physis-system delete message m-fr-to-de-150705
+kubectl --context=kuberoot get validatingadmissionpolicies
+cat out/live/mailbox-message.yaml
+kubectl --context=kuberoot --as=system:serviceaccount:physis-system:physis-agent-cpu-fr create -f \
+  out/live/mailbox-message.yaml
+sed 's/m-fr-to-de-155504/m-forged-155504/' out/live/mailbox-message.yaml | kubectl --context=kuberoot \
+  --as=system:serviceaccount:physis-system:physis-agent-cpu-pl create -f - 2>&1 | fold -s -w 98
+kubectl --context=kuberoot --as=system:serviceaccount:physis-system:physis-agent-cpu-pl -n physis-system delete \
+  message m-fr-to-de-155504 2>&1 | fold -s -w 98
+kubectl --context=kuberoot --as=system:serviceaccount:physis-system:physis-agent-cpu-pl patch substrate cpu-fr \
+  --subresource=status --type merge -p '{"status":{"boxKey":"00"}}' 2>&1 | fold -s -w 98
+kubectl --context=kuberoot --as=system:serviceaccount:physis-system:physis-agent-cpu-de -n physis-system delete \
+  message m-fr-to-de-155504
 ```
 
 ## net-attest — живые задержки и географические ограничения
