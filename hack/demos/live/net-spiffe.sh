@@ -39,7 +39,7 @@ probe svid-probe-1 "$SOCKET_UID" -socket /state/workload.sock
 show "kubectl -n physis-system logs svid-probe-1-$RUN | grep -o -E '^svid [^ ]+|notAfter [^ ]+' | cut -c1-98"
 say "С этим сертификатом клиент сетки забирает объект у svid-b через его слушатель SPIFFE."
 probe svid-probe-3 "$SOCKET_UID" -socket /state/workload.sock -connect $BIP:7444 -server-id spiffe://physis.local/substrate/${B#physis:} -object dataset.bin
-show "kubectl -n physis-system logs svid-probe-3-$RUN | grep -E '200 OK|sha256' | cut -c1-98"
+show "kubectl -n physis-system logs svid-probe-3-$RUN | grep -E '200 OK|sha256' | fold -w 98"
 say "Если клиент ждёт собеседника с другим именем, он отвергает svid-b."
 probe svid-probe-4 "$SOCKET_UID" -socket /state/workload.sock -connect $BIP:7444 -server-id spiffe://physis.local/substrate/${A#physis:} -object dataset.bin
 show "kubectl -n physis-system logs svid-probe-4-$RUN | grep -o 'unexpected ID.*' | cut -c1-98"

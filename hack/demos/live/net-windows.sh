@@ -22,9 +22,9 @@ trap restore_link EXIT
 . "$W/holders.env"
 quiet "kubectl create namespace net-move --dry-run=client -o yaml | kubectl apply -f -"
 at() { python3 -c 'import datetime,sys; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(seconds=int(sys.argv[1]))).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$1"; }
-SECS=${WINDOW_SECONDS:-10}
-W2=$(at 40); W2E=$(at $((40+SECS))); W3=$(at 80); W3E=$(at $((80+SECS)))
-say "Для стендового Link задана оценка передачи 5 МиБ/с. Откроем два окна по $SECS секунд."
+SECS=${WINDOW_SECONDS:-10}; SECOND_SECS=${SECOND_WINDOW_SECONDS:-30}
+W2=$(at 40); W2E=$(at $((40+SECS))); W3=$(at 80); W3E=$(at $((80+SECOND_SECS)))
+say "Для стендового Link задана оценка передачи 5 МиБ/с. Откроем окна на $SECS и $SECOND_SECS секунд."
 show "kubectl get link $WL -o json | jq '{bytesPerSecond:.spec.bytesPerSecond, source:.spec.source}'"
 show "kubectl patch link $WL --type merge -p '{\"spec\":{\"windows\":[{\"start\":\"$W2\",\"end\":\"$W2E\"},{\"start\":\"$W3\",\"end\":\"$W3E\"}]}}'; kubectl get link $WL -o json | jq -c '.spec.windows'"
 H=$(ident "$WP2"); DG=$(digest "$WP2")
