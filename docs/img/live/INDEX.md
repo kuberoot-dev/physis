@@ -214,3 +214,24 @@ kubectl -n physis-system logs relay-b -c agent | grep -E 'relay:|bundle' | cut -
 kubectl -n physis-system logs relay-a-send -c agent | grep -i -E 'deliver|acknowledg' | cut -c21-118 | tail -2
 kubectl -n physis-system get messages -l physis.kuberoot.dev/to=alxd4layawf57jwnyivtl6dzufjdbyp45qtpqsktc2euoygvwfz32wa --no-headers | wc -l
 ```
+
+## net-move — перенос по идентичности после удаления держателя
+
+- Файлы: [net-move.gif](net-move.gif), [net-move.png](net-move.png).
+- Дата: 2026-12-02T14:11:46+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
+- Полностью живой сюжет: новый spec.data, шаг move, удаление holder во время переноса, возврат с тем же ключом, завершение и квитанция. Исходная модель Link предсказала 0,225 с и существенно недооценила реальный перенос с отказом; прогноз и измеренное время показаны без исправления. Длинное ожидание watch сокращено рендером.
+- GIF: 33.23 с, 1038722 байт. PNG — финальный кадр.
+- Для цитирования: «256 МиБ перевезены mv-h → cpu-fr по de-fr. Endpoint держателя сменился с 10.200.0.21:7443 на 10.200.0.22:7443; квитанция фиксирует retries=1, via=https и 119,61 с.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh net-move 1.5`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/net-move.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+kubectl apply -f out/live/big-141146.yaml; kubectl -n net-move get problem big-141146 -o json | jq '.spec.data | {digest: .digest[0:23], bytes, holder: .holder[0:26]}'
+kubectl -n net-move get problem big-141146 -o json | jq '.status.plan | {substrate, zone, move: (.move | {fromSubstrate, toSubstrate, link, seconds, joules})}'
+kubectl get substrate mv-h -o jsonpath='{.status.endpoints[0].address}{"\n"}'; kubectl -n physis-system delete pod mv-h --wait=true
+kubectl get substrate mv-h -o jsonpath='{.status.endpoints[0].address}{"\n"}'
+timeout 300 kubectl --context=kuberoot -n net-move get problem big-141146 -w -o custom-columns=NAME:.metadata.name,PHASE:.status.phase,SUBSTRATE:.status.claimedBy | awk '{print} /Succeeded|Failed/ {exit}'
+kubectl -n net-move get receipt big-141146-cpu-fr-92 -o json | jq '.spec | {substrate, dataDigest: .dataDigest[0:23], move}'
+```
