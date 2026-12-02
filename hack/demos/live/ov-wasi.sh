@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Record inside the builder; the WASI agent talks to the edge API.
+set -uo pipefail; cd "$(dirname "$0")/../../.."; . hack/demos/live/edge.sh
+say "Ядро устройства — модуль WebAssembly под wasmtime. У него нет сети и сокетов, только свой каталог состояния."
+show "ps -eo args | grep '^/work/bin/wasmtime' | sed 's#/work/physis-wasi-retake/##g' | fold -s -w 98"
+say "Ключ создан внутри песочницы. Агент вокруг неё только передаёт его в API-сервер."
+show "grep -m1 'generated substrate key' /work/physis-wasi-retake/agent.log | fold -s -w 98"
+show "kubectl get substrate wasi-cpu-ch -o custom-columns=NAME:.metadata.name,JURISDICTION:.spec.jurisdiction,KEY:.status.publicKey"
+for i in 1 2 3; do
+  problem sandboxed-$i-$STAMP "{class: maxcut, instance: {gset: G1}, quality: 0.97, confidence: 0.9, deadlineSeconds: 300, policy: min-energy, jurisdictions: [CH], zones: [DE], physics: [cpu]}" >/dev/null
+done
+say "Три задачи разрешены только в юрисдикции CH и потому уходят к ней. Песочница считает и подписывает."
+sleep 25
+show "kubectl -n demo get problems -o custom-columns=NAME:.metadata.name,PHASE:.status.phase,Q:.status.result.quality | grep -E 'PROBLEM|sandboxed-.*-$STAMP'"
+R=$(kubectl -n demo get problem sandboxed-1-$STAMP -o jsonpath='{.status.result.receipt}')
+say "Квитанция проверяется вне кластера ключом из песочницы."
+show "kubectl -n demo get receipt $R -o json > out/live/receipt-wasi.json; physis-submit verify -receipt out/live/receipt-wasi.json -key \$(kubectl get substrate wasi-cpu-ch -o jsonpath='{.status.publicKey}')"
