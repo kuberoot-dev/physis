@@ -269,3 +269,25 @@ export WORKER=kuberoot-f01457 CONTROL_PLANE=kuberoot-ce9e4f
 bash hack/demos/live/ov-partition.sh prep
 LIVE_FPS=5 LIVE_COLORS=128 hack/demos/live/rec.sh ov-partition 1.5
 ```
+
+## net-transports — QUIC, TCP и отказ UDP
+
+- Файлы: [net-transports.gif](net-transports.gif), [net-transports.png](net-transports.png).
+- Дата: 2026-12-02T14:33:16+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
+- Живая передача и реальный сетевой отказ. Частично: Homa и MPTCP недоступны в ядре этого стенда, что показано сообщениями запуска; эти транспорты не выдаются за работающие.
+- GIF: 31.68 с, 255355 байт. PNG — финальный кадр.
+- Для цитирования: «FR получил 33554432 байта через QUIC, DE — через HTTPS/TCP. После DROP UDP новый FR-получатель дождался таймаута QUIC и получил тот же объект через HTTPS; счётчик DROP — 12 пакетов.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh net-transports 1.5`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/net-transports.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+kubectl -n physis-system logs tr-h -c agent | grep -E 'transport|homa|multipath|mptcp' | cut -c21-118 | head -4
+kubectl get substrate tr-h -o json | jq -c '.status.endpoints[] | {transport, address}'
+kubectl -n physis-system logs tr-fr-143316 -c agent | grep fetched | cut -c21-260 | fold -w 98
+kubectl -n physis-system logs tr-de-143316 -c agent | grep fetched | cut -c21-260 | fold -w 98
+kubectl -n physis-system exec tr-h -c blocker -- iptables -I INPUT -p udp --dport 7443 -j DROP
+kubectl -n physis-system logs tr-fr2-143316 -c agent | grep -E 'fetch' | cut -c21-260 | fold -w 98
+kubectl -n physis-system exec tr-h -c blocker -- iptables -L INPUT -n -v | head -3 | cut -c1-98
+```
