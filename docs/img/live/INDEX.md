@@ -382,24 +382,28 @@ kubectl -n physis-system logs dra-rack-7-cpu0 -c agent | grep -i adopt | cut -c2
 kubectl -n dra-demo get problem via-dra-151019 -o custom-columns=PHASE:.status.phase,SUBSTRATE:.status.claimedBy,QUALITY:.status.result.quality,RECEIPT:.status.result.receipt
 ```
 
-## ov-wasi — WASI-устройство и подписанные результаты
+## ov-wasi — пересъёмка
 
 - Файлы: [ov-wasi.gif](ov-wasi.gif), [ov-wasi.png](ov-wasi.png).
-- Дата: 2026-12-02T15:12:25+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
-- Полностью живое исполнение. wasmtime 51.0.0 в builder, physis-device собран GOOS=wasip1; доступны каталоги /state и /data, сеть WASI не разрешена. Ключ создаёт устройство в device-state; строка запуска в кадре обрезана по ширине, полный способ запуска — setup-wasi-in-builder.sh. Юрисдикция CH — заявление модели, физически builder в Helsinki. Офлайн означает проверку сохранённого JSON без обращения verifier к API; сам JSON и ключ перед этим прочитаны из API.
-- GIF: 30.39 с, 231683 байт. PNG — финальный кадр.
-- Для цитирования: «Три G1-задачи завершены wasi-cpu-ch с quality 0.994752, 0.994322 и 0.996903. Квитанция первой проверена опубликованным ключом 38253d8f928d…: signature verifies.».
-- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh ov-wasi 1.3`.
-  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/ov-wasi.sh).
+- Дата: 2026-12-02T15:53:28+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
+- Живой wasmtime 51.0.0, GOOS=wasip1. Новый ключ создан device core в свежем каталоге /work/physis-wasi-retake/device-state; INFO generated substrate key inside WASI sandbox содержит SHA256 публичного ключа. Три задачи Succeeded; квитанция sandboxed-1-155328 проверена: signature verifies. Доступны только /state и /data; CH — модельная юрисдикция. Старый каталог состояния сохранён.
+- PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 175569 байт.
+- Сценарий: [код](../../../hack/demos/live/ov-wasi.sh).
 
-Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+Точные команды в кадре:
 
 ```sh
-stand ps -eo args | grep '^/work/bin/wasmtime' | sed 's#/work/physis-wasi/##g' | cut -c1-98
-stand grep -m1 'key' /work/physis-wasi/agent.log | cut -c21-118
-kubectl get substrate wasi-cpu-ch -o custom-columns=NAME:.metadata.name,JURISDICTION:.spec.jurisdiction,KEY:.status.publicKey
-kubectl -n demo get problems -o custom-columns=PROBLEM:.metadata.name,PHASE:.status.phase,SUBSTRATE:.status.claimedBy,QUALITY:.status.result.quality | grep -E 'PROBLEM|sandboxed-.*-151225'
-kubectl -n demo get receipt sandboxed-1-151225-wasi-cpu-ch-1 -o json > out/live/receipt-wasi.json; physis-submit verify -receipt out/live/receipt-wasi.json -key $(kubectl get substrate wasi-cpu-ch -o jsonpath='{.status.publicKey}')
+ps -eo args | grep '^/work/bin/wasmtime' | sed 's#/work/physis-wasi-retake/##g' | fold -s -w 98
+grep -m1 'generated substrate key' /work/physis-wasi-retake/agent.log | fold -s -w 98
+kubectl --context=kuberoot get substrate wasi-cpu-ch -o \
+  custom-columns=NAME:.metadata.name,JURISDICTION:.spec.jurisdiction,KEY:.status.publicKey
+kubectl --context=kuberoot -n demo get problems -o \
+  custom-columns=NAME:.metadata.name,PHASE:.status.phase,Q:.status.result.quality | grep -E \
+  'PROBLEM|sandboxed-.*-155328'
+kubectl --context=kuberoot -n demo get receipt sandboxed-1-155328-wasi-cpu-ch-2 -o json > \
+  out/live/receipt-wasi.json; physis-submit verify -receipt out/live/receipt-wasi.json -key $(kubectl \
+  --context=kuberoot get substrate wasi-cpu-ch -o jsonpath='{.status.publicKey}')
 ```
 
 ## net-spiffe — SVID, go-spiffe и проверка имени

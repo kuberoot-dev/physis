@@ -4,7 +4,7 @@ set -euo pipefail
 test -d /work/src/physis
 export PATH=/work/bin:/work/live-built/usr/local/bin:/usr/local/go/bin:$PATH
 export GOFLAGS=-p=2 KUBECONFIG=/work/live-edge.kubeconfig
-W=/work/physis-wasi
+W=${WASI_WORKDIR:-/work/physis-wasi}
 mkdir -p "$W/data" "$W/device-state" "$W/agent-state"
 if ! command -v wasmtime >/dev/null; then
   curl -fsSL --retry 4 https://api.github.com/repos/bytecodealliance/wasmtime/releases/latest > /work/live/wasmtime-release.json
@@ -22,7 +22,7 @@ PY
 fi
 wasmtime --version
 cd /work/src/physis
-GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -o "$W/physis-device.wasm" ./cmd/physis-device
+GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 nice go build -trimpath -o "$W/physis-device.wasm" ./cmd/physis-device
 P=$(kubectl --context=kuberoot -n physis-system get pods -l substrate=cpu-fr -o jsonpath='{.items[0].metadata.name}')
 kubectl --context=kuberoot -n physis-system exec "$P" -c agent -- tar -C /data -cf - . | tar -xf - -C "$W/data"
 test -f "$W/data/gset/G1"
