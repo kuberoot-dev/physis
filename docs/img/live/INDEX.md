@@ -537,3 +537,21 @@ bash hack/demos/live/net-podnet.sh prep
 Имена PN1/PN2 в сценарии означают порядок control plane/worker,
 а не номера VM. Worker pn1 уменьшен до 4 GiB из-за нехватки свободных
 memory requests workshop-кластера; control plane pn2 оставлен с 8 GiB.
+
+## Проверка комплектности и сохранённый стенд
+
+Все 23 сцены имеют GIF, PNG и исходный cast. GIF: 22,43–47,73 с,
+максимум 1 363 830 байт. Проверены размеры и тайминги всех файлов,
+прочитаны транскрипты; PNG и реальные кадры нескольких GIF открыты визуально,
+включая финальный net-podnet. Кириллица отображается корректно.
+
+После записи deployment physis-system сведены к 0, WASI-агент остановлен.
+VMInstance и VM p1, p2, p3, px1, pn1, pn2 переведены в `Halted`,
+соответствующие HelmRelease приостановлены. Все 12 дисков и builder сохранены.
+В builder остались `/work/captures`, `/work/live`, `/work/physis-wasi`,
+образы `media.img`, `media-physis.img`, `media-net.img` и исходники для пересъёмки.
+
+Локальные дополнительные доказательства: `out/live/capture-validation.json`,
+`out/live/final-stand-state.txt`, `out/live/cleanup.log`,
+`out/live/recording-journal.txt`, `out/live/netd-e2e-prep.txt`.
+Полный журнал действий и состояние записаны в `SESSION_LOG.md`.
