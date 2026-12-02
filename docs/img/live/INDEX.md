@@ -438,3 +438,21 @@ kubectl -n net-move get problem win-151425 -o custom-columns=PHASE:.status.phase
 kubectl patch link live-fr-pl --type merge -p '{"spec":{"windows":null,"disrupted":{"since":"2026-12-02T15:16:16Z","reason":"stand: fibre cut"}}}'
 kubectl -n net-move get problem cut-151425 -o json | jq -r '.status.phase, (.status.reasonCodes|join(" ")), (.status.reasons[] | select(test("live-fr-pl")))' | fold -w 98
 ```
+
+## ov-substrates — двадцать подложек без Node и pods
+
+- Файлы: [ov-substrates.gif](ov-substrates.gif), [ov-substrates.png](ov-substrates.png).
+- Дата: 2026-12-02T15:19:57+00:00. Стенд: containerless kuberoot px1, `media-physis.img`, API 10.244.21.61:6443, бинарники текущей live-сборки.
+- Полностью живой API containerless-дистрибутива; экзотические физики эмулируются CPU, географические зоны — свойства модели.
+- GIF: 22.43 с, 68946 байт. PNG — финальный кадр.
+- Для цитирования: «kubectl get nodes и get pods -A возвращают No resources found. При этом доступны 20 подложек с физиками, зонами DE/FR/PL/GB, юрисдикциями EU/UK и операторами.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh ov-substrates 0.8`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/ov-substrates.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+kubectl get nodes
+kubectl get pods -A
+kubectl get substrates -o custom-columns=NAME:.metadata.name,PHYSICS:.spec.physics,ZONE:.spec.zone,JURISDICTION:.spec.jurisdiction,OPERATOR:.spec.operator
+```
