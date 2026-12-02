@@ -416,3 +416,25 @@ kubectl -n physis-system logs svid-probe-1-151448 | grep -o -E '^svid [^ ]+|notA
 kubectl -n physis-system logs svid-probe-3-151448 | grep -E '200 OK|sha256' | fold -w 98
 kubectl -n physis-system logs svid-probe-4-151448 | grep -o 'unexpected ID.*' | cut -c1-98
 ```
+
+## net-windows — два окна связи и NoContact
+
+- Файлы: [net-windows.gif](net-windows.gif), [net-windows.png](net-windows.png).
+- Дата: 2026-12-02T15:14:25+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
+- Полностью живая передача с остановкой по окну. Скорость Link 5 МиБ/с — явно показанное допущение модели; фактически активная передача заняла 34.7586 с. Окна 10 и 30 с, разрыв задаётся spec.disrupted, физический кабель не отключался. Исходный fr-pl восстановлен после записи.
+- GIF: 34.97 с, 842460 байт. PNG — финальный кадр.
+- Для цитирования: «План использовал окна 15:15:05–15:15:15 и 15:15:45–15:16:15 UTC. Агент сообщил window closed … continuing in the next, перенёс 67108864 байта и завершил задачу; после disruption новый запрос получил NoContact.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh net-windows 1.5`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/net-windows.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+kubectl get link live-fr-pl -o json | jq '{bytesPerSecond:.spec.bytesPerSecond, source:.spec.source}'
+kubectl patch link live-fr-pl --type merge -p '{"spec":{"windows":[{"start":"2026-12-02T15:15:05Z","end":"2026-12-02T15:15:15Z"},{"start":"2026-12-02T15:15:45Z","end":"2026-12-02T15:16:15Z"}]}}'; kubectl get link live-fr-pl -o json | jq -c '.spec.windows'
+kubectl -n net-move get problem win-151425 -o jsonpath='{.status.plan.move.note}{"\n"}' | fold -w 98
+kubectl -n physis-system logs deploy/agent-cpu-fr -c agent --since-time=2026-12-02T15:15:05Z | grep -E 'win-151425.*moved|move:.*window' | cut -c21-160 | fold -w 98 | head -8
+kubectl -n net-move get problem win-151425 -o custom-columns=PHASE:.status.phase,SUBSTRATE:.status.claimedBy,MOVED:.status.result.moveBytes,SECONDS:.status.result.moveSeconds
+kubectl patch link live-fr-pl --type merge -p '{"spec":{"windows":null,"disrupted":{"since":"2026-12-02T15:16:16Z","reason":"stand: fibre cut"}}}'
+kubectl -n net-move get problem cut-151425 -o json | jq -r '.status.phase, (.status.reasonCodes|join(" ")), (.status.reasons[] | select(test("live-fr-pl")))' | fold -w 98
+```
