@@ -140,20 +140,20 @@ kubectl -n mcp-demo get problems -o custom-columns=NAME:.metadata.name,REQUEST:.
 call plan '{"class":"maxcut","instance":{"gset":"G22"},"quality":1.0,"confidence":0.999,"deadlineSeconds":1,"policy":"fastest"}' 12 '.result.structuredContent | {phase, reasonCodes}'
 ```
 
-## ov-conformance — живой conformance 17/17
+## ov-conformance — пересъёмка
 
 - Файлы: [ov-conformance.gif](ov-conformance.gif), [ov-conformance.png](ov-conformance.png).
-- Дата: 2026-12-02T13:44:13+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
-- Полностью живой сюжет: запуск полного набора и его итог. Ожидания сокращены при рендере; два предупреждения API unknown field status сохранены в записи и не привели к провалу тестов. TC-13/14 используют тестовую аннотацию изоляции агента; физический разрыв сети показывается отдельно в ov-partition.
-- GIF: 35.42 с, 119817 байт. PNG — финальный кадр.
-- Для цитирования: «Полный запуск завершился строкой 17/17 passed, 0 Core failures. В том числе прошли подписи квитанций, мандаты, возврат невзятой работы и поздний отчёт взятой задачи.».
-- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh ov-conformance 1.5`.
-  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/ov-conformance.sh).
+- Дата: 2026-12-02T15:49:47+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
+- Все 17 проверок выполнены на живом edge: 17/17 passed, 0 Core failures. stderr сохранён отдельно; описания перенесены без обрезки.
+- PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 117979 байт.
+- Сценарий: [код](../../../hack/demos/live/ov-conformance.sh).
 
-Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+Точные команды в кадре:
 
 ```sh
-physis-conformance -kubeconfig $KUBECONFIG -report out/live/conformance-edge.json 2>&1 | cut -c1-98
+physis-conformance -kubeconfig $KUBECONFIG -report out/live/conformance-edge.json \
+  2>out/live/conformance-stderr.log | fold -s -w 98
 ```
 
 ## ov-hierarchy — площадка работает без глобального планировщика
