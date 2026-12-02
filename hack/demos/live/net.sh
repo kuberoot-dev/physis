@@ -3,9 +3,9 @@
 # problem, wait_phase, receipt) come from hack/network-stand.sh itself.
 D=out/live/edge
 . hack/demos/live/lib.sh
-export PATH=$PWD/out/live/mac:$PATH
+export PATH=${LIVE_BIN:-$PWD/out/live/mac}:$PATH
 eval "$(sed -n '/^D=\${D:-out\/workshop}/,/^case "\${1:-}" in/p' hack/network-stand.sh | sed '$d' | grep -v '^D=\|^RUN=')"
-RUN=$(date +%H%M)
+RUN=$(date -u +%H%M%S)
 K="kubectl"
 NS=physis-system
 ident() { kubectl get substrate "$1" -o jsonpath='{.status.publicKey}' | xargs physis-identity-addr; }

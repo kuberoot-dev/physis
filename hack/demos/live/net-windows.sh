@@ -8,7 +8,7 @@ if [ "${1:-}" = prep ]; then
   ready wp-2 wp-3; exit 0
 fi
 quiet "kubectl create namespace net-move"
-at() { date -u -r $(( $(date +%s) + $1 )) +%FT%TZ; }
+at() { python3 -c 'import datetime,sys; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(seconds=int(sys.argv[1]))).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$1"; }
 SECS=${WINDOW_SECONDS:-10}
 W2=$(at 40); W2E=$(at $((40+SECS))); W3=$(at 80); W3E=$(at $((80+SECS)))
 say "Связь fr-pl доступна только в два окна по $SECS секунд, как спутниковый канал."

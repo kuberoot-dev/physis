@@ -36,7 +36,7 @@ pod mv-h mv-h "${NODES[1]}" DE EU "$MIB" Always -listen :7443 -transports quic
 ready mv-h; sleep 3
 say "Держатель вернулся с тем же ключом и теми же данными, но на новом адресе. Получатель находит его по идентичности и докачивает."
 show "kubectl get substrate mv-h -o jsonpath='{.status.endpoints[0].address}{\"\\n\"}'"
-show "timeout 300 kubectl -n net-move get problem $P -w -o custom-columns=NAME:.metadata.name,PHASE:.status.phase,SUBSTRATE:.status.claimedBy | awk '{print} /Succeeded|Failed/ {exit}'"
+show "timeout 300 kubectl --context=kuberoot -n net-move get problem $P -w -o custom-columns=NAME:.metadata.name,PHASE:.status.phase,SUBSTRATE:.status.claimedBy | awk '{print} /Succeeded|Failed/ {exit}'"
 say "Квитанция записывает перевозку: сколько байт, каким транспортом и сколько было повторных попыток."
 R=$(kubectl -n net-move get problem $P -o jsonpath='{.status.result.receipt}')
 show "kubectl -n net-move get receipt $R -o json | jq '.spec | {substrate, dataDigest: .dataDigest[0:23], move}'"

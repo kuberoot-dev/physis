@@ -16,7 +16,7 @@ spec:
   zones: [DE, FR, PL, GB]
 YAML
 show "cat out/live/$P.yaml | tail -8"
-show "kubectl apply -f out/live/$P.yaml; timeout 25 kubectl -n demo get problem $P -w -o custom-columns=NAME:.metadata.name,PHASE:.status.phase,SUBSTRATE:.status.claimedBy,QUALITY:.status.result.quality"
+show "kubectl apply -f out/live/$P.yaml; timeout 25 kubectl --context=kuberoot -n demo get problem $P -w -o custom-columns=NAME:.metadata.name,PHASE:.status.phase,SUBSTRATE:.status.claimedBy,QUALITY:.status.result.quality"
 say "План: какая физика выбрана, в какой зоне, когда начинать и сколько энергии и углерода это будет стоить по прогнозу."
 show "kubectl -n demo get problem $P -o json | jq '.status.plan | {substrate, physics, zone, start, seconds, joules, gco2, pQuality}'"
 say "Отвергнутые варианты не теряются: в статусе лежит фронт Парето по энергии, времени и углероду."

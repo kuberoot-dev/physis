@@ -4,7 +4,7 @@ DE=$(ident cpu-de); FR=$(ident cpu-fr); PL=$(ident cpu-pl)
 as() { local sa=$1; shift; kubectl --as=system:serviceaccount:physis-system:$sa "$@"; }
 msg() { # NAME FROM TO TO-LABEL
   printf '{"apiVersion":"physis.kuberoot.dev/v1alpha1","kind":"Message","metadata":{"name":"%s","namespace":"physis-system","labels":{"physis.kuberoot.dev/to":"%s","physis.kuberoot.dev/kind":"bundle"}},"spec":{"to":"%s","from":"%s","kind":"bundle","nonce":"%064d","payload":"AA==","signature":"AA==","expires":"%s"}}' \
-    "$1" "$4" "$3" "$2" 7 "$(date -u -v+1H +%FT%TZ)"
+    "$1" "$4" "$3" "$2" 7 "$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))')"
 }
 quiet "kubectl -n physis-system delete message m-fr-to-de-$RUN"
 say "У каждого агента своя учётная запись. Политики допуска в API-сервере сверяют отправителя письма с тем, кто его создаёт."
