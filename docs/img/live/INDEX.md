@@ -115,3 +115,24 @@ kubectl -n demo get problem impossible-134038 -o json | jq '{phase: .status.phas
 kubectl -n demo get problem impossible-134038 -o jsonpath='{range .status.reasons[*]}{@}{"\n"}{end}' | cut -c1-98 | head -8
 kubectl -n demo get receipts -o custom-columns=RECEIPT:.metadata.name,PROBLEM:.spec.problem | grep -c impossible-134038
 ```
+
+## ov-mcp — MCP, пробный план и идемпотентность
+
+- Файлы: [ov-mcp.gif](ov-mcp.gif), [ov-mcp.png](ov-mcp.png).
+- Дата: 2026-12-02T13:41:43+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
+- Полностью живой сюжет: tools/list, plan, submit, повтор с тем же requestID, проверка единственного Problem и отказ.
+- GIF: 40.32 с, 1101368 байт. PNG — финальный кадр.
+- Для цитирования: «MCP предложил pim-dram-fr для классификации 0,99. Повтор submit с requestID demo-134143 вернул тот же req-f763ca1784e4e32392e2 с existing=true и Succeeded; невозможный G22 получил QualityUnreachable.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh ov-mcp 1.5`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/ov-mcp.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+mcp tools/list '{}' | jq -r '.result.tools[].name'
+call plan '{"class":"classify","instance":{"digits":{"size":1797,"offset":0}},"quality":0.99,"confidence":0.9,"deadlineSeconds":120,"policy":"min-energy"}' 12 '.result.structuredContent | {phase, plan: (.plan | {substrate, physics, algorithm, joules})}'
+call submit '{"requestID":"demo-134143","class":"maxcut","instance":{"gset":"G11"},"quality":0.97,"confidence":0.9,"deadlineSeconds":300,"policy":"min-carbon"}' 3 '.result.structuredContent | {name, phase, existing}'
+call submit '{"requestID":"demo-134143","class":"maxcut","instance":{"gset":"G11"},"quality":0.97,"confidence":0.9,"deadlineSeconds":300,"policy":"min-carbon"}' 3 '.result.structuredContent | {name, phase, existing}'
+kubectl -n mcp-demo get problems -o custom-columns=NAME:.metadata.name,REQUEST:.spec.requestID,PHASE:.status.phase | grep -E 'NAME|demo-134143'
+call plan '{"class":"maxcut","instance":{"gset":"G22"},"quality":1.0,"confidence":0.999,"deadlineSeconds":1,"policy":"fastest"}' 12 '.result.structuredContent | {phase, reasonCodes}'
+```
