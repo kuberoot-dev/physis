@@ -22,9 +22,9 @@ K=kubectl; NS=$NSD; W=out/netd/k8s-e2e; IMAGE=busybox:1.37
 A=$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}'); B=$(kubectl get nodes -o jsonpath='{.items[1].metadata.name}')
 say "Два узла kuberoot загружены с kuberoot.pod-network=none. Сеть подов и сервисы им даёт physis-netd."
 show "kubectl get nodes -o custom-columns=NAME:.metadata.name,STATUS:.status.conditions[-1].type,PODS:.spec.podCIDR"
-show "nodeapi 50041 get nodeservices | grep -E 'NAME|netd|kube-proxy|flannel|cilium'"
+show "kubectl --kubeconfig $D/trust/admin.kubeconfig --server $PN1_NODE_API get nodeservices | grep -E 'NAME|netd|kube-proxy|flannel|cilium'"
 say "В ядре нет WireGuard, поэтому туннель между узлами работает в пространстве пользователя, а ключи у него — ключи узлов."
-show "nodeapi 50042 get --raw /apis/node.kuberoot.dev/v1alpha1/nodeservices/physis-netd/log | grep -E 'tunnel|WireGuard' | tail -3 | cut -c1-98"
+show "kubectl --kubeconfig $D/trust/admin.kubeconfig --server $PN2_NODE_API get --raw /apis/node.kuberoot.dev/v1alpha1/nodeservices/physis-netd/log | grep -E 'tunnel|WireGuard' | tail -3 | fold -s -w 98"
 show "kubectl -n $NSD get pods -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName,IP:.status.podIP"
 WP=$(kubectl -n $NSD get pods -l app=web -o jsonpath='{.items[0].metadata.name}')
 WEB=$(kubectl -n $NSD get pod $WP -o jsonpath='{.status.podIP}')
@@ -35,7 +35,9 @@ show "kubectl -n $NSD exec client-eu -- wget -T3 -qO- http://$WEBCLUSTER/who"
 show "kubectl -n $NSD exec client-eu -- wget -T3 -qO- http://web.$NSD.svc.cluster.local/who"
 WEBID=$(kubectl -n $NSD get svc web-id -o jsonpath='{.spec.clusterIP}')
 say "Сервис web-id указывает не на поды, а на идентичность. Переносим её на другой узел: старый под удалён, новый запущен с тем же ключом."
-show "kubectl -n $NSD get svc web-id -o json | jq '{name:.metadata.name, clusterIP:.spec.clusterIP, identity:.metadata.annotations[\"physis.kuberoot.dev/identity\"], selector:.spec.selector}'"
+show "kubectl -n $NSD get svc web-id -o json | jq -M '{name:.metadata.name, clusterIP:.spec.clusterIP,
+ identity:.metadata.annotations[\"physis.kuberoot.dev/identity\"],
+ selector:(.spec.selector // \"none\")}'"
 other=$A; [ "$(kubectl -n $NSD get pod $WP -o jsonpath='{.spec.nodeName}')" = "$A" ] && other=$B
 NEW=web-$(date +%H%M)
 quiet "kubectl -n $NSD delete pod $WP --wait"
