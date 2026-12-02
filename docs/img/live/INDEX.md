@@ -314,3 +314,24 @@ kubectl -n net-signed get problems -o custom-columns=NAME:.metadata.name,PHASE:.
 kubectl -n net-signed get receipt signed-145854-cpu-fr-125 -o json > out/live/edge/signed/receipt-145854.json; jq -r '.spec | .workload, .submitter, .mandateID' out/live/edge/signed/receipt-145854.json | cut -c1-98
 physis-submit verify -receipt out/live/edge/signed/receipt-145854.json | fold -w 98
 ```
+
+## net-mailbox-policy — проверки API от имени ServiceAccount
+
+- Файлы: [net-mailbox-policy.gif](net-mailbox-policy.gif), [net-mailbox-policy.png](net-mailbox-policy.png).
+- Дата: 2026-12-02T15:07:05+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
+- Полностью живые запросы с impersonation ServiceAccounts. Это проверка API-допуска синтетического Message (payload/signature AA==), а не криптографии; cpu-de временно остановлен, чтобы не забрал тестовое письмо, и затем восстановлен.
+- GIF: 32.53 с, 750468 байт. PNG — финальный кадр.
+- Для цитирования: «Собственное письмо создано и удалено получателем. Подделка отправителя и чужое удаление отвергнуты physis-mailbox; чужой substrates/status отвергнут RBAC.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh net-mailbox-policy 1.5`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/net-mailbox-policy.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+kubectl get validatingadmissionpolicies
+msg m-fr-to-de-150705 physis:h3wy66l4gbo66iqsq6vw7fy5tf2evmb7kwdotaliooiwpdioppcn55q physis:27neyk4ylgp57ljt4g47e6bcoi7qc6tm3jvjyni7fsvglxxqjuhlffa 27neyk4ylgp57ljt4g47e6bcoi7qc6tm3jvjyni7fsvglxxqjuhlffa | as physis-agent-cpu-fr create -f -
+msg m-forged-150705 physis:h3wy66l4gbo66iqsq6vw7fy5tf2evmb7kwdotaliooiwpdioppcn55q physis:27neyk4ylgp57ljt4g47e6bcoi7qc6tm3jvjyni7fsvglxxqjuhlffa 27neyk4ylgp57ljt4g47e6bcoi7qc6tm3jvjyni7fsvglxxqjuhlffa | as physis-agent-cpu-pl create -f - 2>&1 | fold -w 98
+as physis-agent-cpu-pl -n physis-system delete message m-fr-to-de-150705 2>&1 | fold -w 98
+as physis-agent-cpu-pl patch substrate cpu-fr --subresource=status --type merge -p '{"status":{"boxKey":"00"}}' 2>&1 | fold -w 98
+as physis-agent-cpu-de -n physis-system delete message m-fr-to-de-150705
+```
