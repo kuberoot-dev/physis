@@ -395,3 +395,24 @@ kubectl get substrate wasi-cpu-ch -o custom-columns=NAME:.metadata.name,JURISDIC
 kubectl -n demo get problems -o custom-columns=PROBLEM:.metadata.name,PHASE:.status.phase,SUBSTRATE:.status.claimedBy,QUALITY:.status.result.quality | grep -E 'PROBLEM|sandboxed-.*-151225'
 kubectl -n demo get receipt sandboxed-1-151225-wasi-cpu-ch-1 -o json > out/live/receipt-wasi.json; physis-submit verify -receipt out/live/receipt-wasi.json -key $(kubectl get substrate wasi-cpu-ch -o jsonpath='{.status.publicKey}')
 ```
+
+## net-spiffe — SVID, go-spiffe и проверка имени
+
+- Файлы: [net-spiffe.gif](net-spiffe.gif), [net-spiffe.png](net-spiffe.png).
+- Дата: 2026-12-02T15:14:47+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
+- Полностью живые CA, Workload API и mTLS-передача. Сокет 0600 принадлежит UID 0 текущего образа, клиент запущен тем же UID; это показано stat. Первоначальный отказ not entitled перед выпуском сертификата сохранён в выводе CA.
+- GIF: 33.97 с, 176892 байт. PNG — финальный кадр.
+- Для цитирования: «go-spiffe прочитал SVID с notAfter 2026-12-02T16:06:11Z. Mesh-клиент получил 200 OK и 4194304 байта; при другом ожидаемом SPIFFE ID — unexpected ID.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh net-spiffe 1.3`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/net-spiffe.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+kubectl -n physis-system get cm physis-trust-bundle -o jsonpath='trust domain {.data.trust-domain}, issuer {.data.issuer-identity}{"\n"}' | cut -c1-98
+kubectl -n physis-system logs deploy/physis-ca | grep -E 'bfw23ibxtmsxfcepcrp3vg5gwv5ni7flwpxgdz3yezwdl3y42naieza' | cut -c21-118 | tail -2
+kubectl -n physis-system exec svid-a -c agent -- stat -c 'socket owner=%u mode=%a' /state/workload.sock
+kubectl -n physis-system logs svid-probe-1-151448 | grep -o -E '^svid [^ ]+|notAfter [^ ]+' | cut -c1-98
+kubectl -n physis-system logs svid-probe-3-151448 | grep -E '200 OK|sha256' | fold -w 98
+kubectl -n physis-system logs svid-probe-4-151448 | grep -o 'unexpected ID.*' | cut -c1-98
+```
