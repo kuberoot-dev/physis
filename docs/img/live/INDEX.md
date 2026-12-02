@@ -456,3 +456,24 @@ kubectl get nodes
 kubectl get pods -A
 kubectl get substrates -o custom-columns=NAME:.metadata.name,PHYSICS:.spec.physics,ZONE:.spec.zone,JURISDICTION:.spec.jurisdiction,OPERATOR:.spec.operator
 ```
+
+## ov-containerless — службы ОС и вычисление без контейнеров
+
+- Файлы: [ov-containerless.gif](ov-containerless.gif), [ov-containerless.png](ov-containerless.png).
+- Дата: 2026-12-02T15:20:16+00:00. Стенд: containerless kuberoot px1, `media-physis.img`, node API 10.244.21.61:50000.
+- Полностью живой containerless-дистрибутив: собственный node API, Kubernetes API без kubelet/runtime, исполнение Problem службами ОС. Экзотические физики эмулируются.
+- GIF: 24.82 с, 470725 байт. PNG — финальный кадр.
+- Для цитирования: «Node и pods отсутствуют, 20 агентов работают как NodeService. G11 no-containers-1520 решён adiabatic-fr с quality=0.9858156028368794, создана квитанция.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh ov-containerless 1.3`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/ov-containerless.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+nodeapi get nodeservices | cut -c1-80
+kubectl get nodes; kubectl get pods -A
+kubectl get substrates --no-headers | wc -l; kubectl get substrates -o custom-columns=NAME:.metadata.name,PHYSICS:.spec.physics,ZONE:.spec.zone | head -6
+kubectl -n demo get problem no-containers-1520 -o custom-columns=PHASE:.status.phase,SUBSTRATE:.status.claimedBy,ZONE:.status.plan.zone,QUALITY:.status.result.quality,RECEIPT:.status.result.receipt
+```
+
+Параметр записи: `PX_NODE_API=https://10.244.21.61:50000`.
