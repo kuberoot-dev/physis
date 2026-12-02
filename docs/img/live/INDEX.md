@@ -362,24 +362,29 @@ kubectl get attestations loc-live-fi loc-live-de
 physis-locate check -kubeconfig $KUBECONFIG -zones hack/attestation-zones-fi-ee.geojson | sed -n '/^loc-live-/,+3p'
 ```
 
-## ov-dra — ResourceSlice, bridge и агент
+## ov-dra — пересъёмка
 
 - Файлы: [ov-dra.gif](ov-dra.gif), [ov-dra.png](ov-dra.png).
-- Дата: 2026-12-02T15:10:19+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
-- Полностью живой мост и исполнение. ResourceSlice стендовый, опубликован kubectl (не аппаратным DRA-драйвером). Агент запущен с -adopt; grep adopt не дал строк, но задача и квитанция подтверждают работу на созданной подложке.
-- GIF: 30.59 с, 79604 байт. PNG — финальный кадр.
-- Для цитирования: «Bridge создал dra-rack-7-cpu0: activePowerW=9 со ссылкой ref:dra:cpu.example.com, opsPerSecond=50000000 помечено assumption. Работа via-dra-151019 завершена этой подложкой, quality=0.9858156028368794.».
-- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh ov-dra 1.3`.
-  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/ov-dra.sh).
+- Дата: 2026-12-02T15:54:42+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
+- Живой ResourceSlice → bridge → агент с -adopt. В кадре INFO adopted substrate dra-rack-7-cpu0 published by dra:cpu.example.com/rack-7/cpu0; keeping its spec. Задача via-dra-155442 завершена именно dra-rack-7-cpu0, quality=0.9858156028368794. ResourceSlice — стендовый fixture, не аппаратный DRA-драйвер; activePowerW=9 имеет ref:dra, opsPerSecond — assumption.
+- PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 435332 байт.
+- Сценарий: [код](../../../hack/demos/live/ov-dra.sh).
 
-Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+Точные команды в кадре:
 
 ```sh
-kubectl apply -f out/live/rack-cpu.yaml; kubectl get resourceslice rack-cpu -o json | jq -c '.spec.devices[0].attributes | with_entries(.key |= sub("physis.kuberoot.dev/";"")) | map_values(.string)'
-physis-dra-bridge -kubeconfig $KUBECONFIG -once 2>&1 | cut -c21-118
-kubectl get substrate dra-rack-7-cpu0 -o jsonpath='{range .spec.model[*]}{.name}={.value}  {.source}{"\n"}{end}'
-kubectl -n physis-system logs dra-rack-7-cpu0 -c agent | grep -i adopt | cut -c21-118
-kubectl -n dra-demo get problem via-dra-151019 -o custom-columns=PHASE:.status.phase,SUBSTRATE:.status.claimedBy,QUALITY:.status.result.quality,RECEIPT:.status.result.receipt
+kubectl --context=kuberoot apply -f out/live/rack-cpu.yaml; kubectl --context=kuberoot get resourceslice rack-cpu \
+  -o json | jq -M \
+  '.spec.devices[0].attributes |
+ with_entries(.key |= sub("physis.kuberoot.dev/";"")) | map_values(.string)'
+physis-dra-bridge -kubeconfig $KUBECONFIG -once 2>&1 | sed 's/^....................//' | fold -s -w 98
+kubectl --context=kuberoot get substrate dra-rack-7-cpu0 -o \
+  jsonpath='{range .spec.model[*]}{.name}={.value}  {.source}{"\n"}{end}'
+kubectl --context=kuberoot -n physis-system logs dra-rack-7-cpu0 -c agent | grep 'INFO adopted substrate' | sed \
+  's/^....................//' | fold -s -w 98
+kubectl --context=kuberoot -n dra-demo get problem via-dra-155442 -o \
+  custom-columns=PHASE:.status.phase,SUBSTRATE:.status.claimedBy,QUALITY:.status.result.quality
 ```
 
 ## ov-wasi — пересъёмка
