@@ -152,3 +152,22 @@ call plan '{"class":"maxcut","instance":{"gset":"G22"},"quality":1.0,"confidence
 ```sh
 physis-conformance -kubeconfig $KUBECONFIG -report out/live/conformance-edge.json 2>&1 | cut -c1-98
 ```
+
+## ov-hierarchy — площадка работает без глобального планировщика
+
+- Файлы: [ov-hierarchy.gif](ov-hierarchy.gif), [ov-hierarchy.png](ov-hierarchy.png).
+- Дата: 2026-12-02T13:57:33+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
+- Полностью живой сюжет: три deployment и Lease, новые смешанные задачи, остановка global, новые задачи DE. После записи восстановлен обычный scheduler.
+- GIF: 27.13 с, 429687 байт. PNG — финальный кадр.
+- Для цитирования: «После scale sched-global --replicas=0 четыре новые задачи DE запланировал site:DE и выполнил sfq-de. Все четыре завершились Succeeded; перед остановкой шесть общих задач выполнила площадка FR.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh ov-hierarchy 1.3`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/ov-hierarchy.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+kc get deploy sched-global sched-site-de sched-site-fr; kc get leases -o custom-columns=LEVEL:.metadata.name,RENEWED:.spec.renewTime | grep -E 'LEVEL|physis'
+kubectl -n hier-135734 get problems -o custom-columns=PROBLEM:.metadata.name,PLANNED_BY:.status.plannedBy,ZONE:.status.plan.zone,SUBSTRATE:.status.claimedBy,PHASE:.status.phase
+kc scale deploy sched-global --replicas=0
+kubectl -n hier-135734 get problems -o custom-columns=PROBLEM:.metadata.name,PLANNED_BY:.status.plannedBy,ZONE:.status.plan.zone,SUBSTRATE:.status.claimedBy,PHASE:.status.phase | grep -E 'PROBLEM|de-'
+```
