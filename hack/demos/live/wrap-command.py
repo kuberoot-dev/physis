@@ -25,6 +25,10 @@ for i, ch in enumerate(s):
         start = i + 1
 words.append(s[start:])
 for word in words:
+    # Newlines are whitespace in jq programs, including inside shell single
+    # quotes. Split long pipelines without changing their expressions.
+    if "| jq" in s and word.startswith("'") and max(map(len, word.splitlines())) > 110:
+        word = word.replace(" | ", " |\n  ")
     if out and column + len(word) + 1 > 116:
         out.append(' \\\n  ')
         column = 2

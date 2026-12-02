@@ -1,7 +1,8 @@
 # Живые записи physis
 
 Записи выполняются внутри builder тенанта `tenant-physis` workshop-кластера.
-Исходные `.cast` сохранены в `out/live/` (не в Git). Формат: 100×30,
+Исходные `.cast` сохранены в `out/live/` (не в Git). Формат первоначальной записи: 100×30;
+девять переснятых сцен — 120×36,
 DejaVu Sans Mono 16 px, monokai. Все команды исполнялись при записи;
 старые результаты не воспроизводятся. Энергия и углерод — модельные прогнозы;
 экзотические физики эмулируются обычными процессорами.
@@ -246,38 +247,63 @@ timeout 300 kubectl --context=kuberoot -n net-move get problem big-141146 -w -o 
 kubectl -n net-move get receipt big-141146-cpu-fr-92 -o json | jq '.spec | {substrate, dataDigest: .dataDigest[0:23], move}'
 ```
 
-## ov-partition — реальный разрыв сети и поздний отчёт
+## ov-partition — пересъёмка
 
 - Файлы: [ov-partition.gif](ov-partition.gif), [ov-partition.png](ov-partition.png).
-- Дата: 2026-12-02T14:23:56+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
-- Полностью живой сюжет: ip link down рабочего kuberoot-f01457 на 60 с, поток 60 задач и отдельная партия 500 цифр, перепланирование невзятых задач и отчёт о завершённой в изоляции работе. Scheduler закреплён на ce9e4f. Метка 14:25:54 в логе — после дополнительной секунды восстановления маршрута. Рендер 5 fps, gifsicle -O3 --colors 128.
-- GIF: 47.13 с, 702996 байт. PNG — финальный кадр.
-- Для цитирования: «Все 61 задачи завершились: 30 взяли другие узлы, p23–p28 показаны с replans=1 на cpu-de. При разрыве 14:24:53–14:25:53 UTC organoid закончил в 14:25:25, а квитанция появилась в API в 14:25:53.».
-- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh ov-partition 1.5`.
-  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/ov-partition.sh).
+- Дата: 2026-12-02T16:01:19+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
+- Живой link down/up worker kuberoot-f01457: 16:02:20–16:03:21 UTC. Полные kubectl/jq считают claimedBy по подложкам узлов: в итоге cut_node=32, other_nodes=29, всего 61 Succeeded. Невзятые p26…p31 перепланированы на cpu-de. slow-batch завершилась внутри разрыва (16:02:53.085515027), квитанция опубликована после возврата сети (16:03:21).
+- PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
+- Терминал 120×36, DejaVu Sans Mono 14 px, 32 цвета, 5 fps, monokai. GIF 1185652 байт.
+- Сценарий: [код](../../../hack/demos/live/ov-partition.sh).
 
-Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
-
-```sh
-kubectl -n physis-system get pods -l app=physis-scheduler -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName
-count
-kubectl -n partition-142356 get problem slow-batch -o custom-columns=PHASE:.status.phase,CLAIMED:.status.claimedBy,AT:.status.claimedAt,SECONDS:.status.plan.seconds
-kubectl get node kuberoot-f01457 --no-headers | awk '{print $1, $2}'
-count
-count
-count
-kubectl -n partition-142356 get problems --no-headers | awk '{print $2}' | sort | uniq -c
-kubectl -n partition-142356 get problems -o json | jq -r '.items[] | select((.status.replans // 0)>0) | [.metadata.name,.status.claimedBy,.status.replans,.status.phase] | @tsv' | head -6
-kubectl -n kube-system logs cut-1796221436
-kubectl -n partition-142356 get receipt slow-batch-organoid-fr-5 -o json | jq '{problem: .spec.problem, finished: .spec.finished, reported: .metadata.creationTimestamp}'
-```
-
-Подготовка и параметры этой записи:
+Точные команды в кадре:
 
 ```sh
-export WORKER=kuberoot-f01457 CONTROL_PLANE=kuberoot-ce9e4f
-bash hack/demos/live/ov-partition.sh prep
-LIVE_FPS=5 LIVE_COLORS=128 hack/demos/live/rec.sh ov-partition 1.5
+kubectl --context=kuberoot -n physis-system get pods -l app=physis-scheduler -o \
+  custom-columns=POD:.metadata.name,NODE:.spec.nodeName
+kubectl --context=kuberoot -n partition-160119 get problems -o json | jq -M --arg re \
+  '^(analog-imc-fr|cgra-pl|cpu-fr|dataflow-pl|ising-digital-pl|organoid-fr|pbit-gb)$' \
+  '
+  [.items[].status.claimedBy // empty] |
+  {cut_node: map(select(test($re))) |
+  length,
+   other_nodes: map(select(test($re) |
+  not)) |
+  length}'
+kubectl --context=kuberoot -n partition-160119 get problem slow-batch -o \
+  custom-columns=PHASE:.status.phase,CLAIMED:.status.claimedBy,AT:.status.claimedAt,SECONDS:.status.plan.seconds
+kubectl --context=kuberoot get node kuberoot-f01457 --no-headers | awk '{print $1, $2}'
+kubectl --context=kuberoot -n partition-160119 get problems -o json | jq -M --arg re \
+  '^(analog-imc-fr|cgra-pl|cpu-fr|dataflow-pl|ising-digital-pl|organoid-fr|pbit-gb)$' \
+  '
+  [.items[].status.claimedBy // empty] |
+  {cut_node: map(select(test($re))) |
+  length,
+   other_nodes: map(select(test($re) |
+  not)) |
+  length}'
+kubectl --context=kuberoot -n partition-160119 get problems -o json | jq -M --arg re \
+  '^(analog-imc-fr|cgra-pl|cpu-fr|dataflow-pl|ising-digital-pl|organoid-fr|pbit-gb)$' \
+  '
+  [.items[].status.claimedBy // empty] |
+  {cut_node: map(select(test($re))) | length,
+   other_nodes: map(select(test($re) | not)) | length}'
+kubectl --context=kuberoot -n partition-160119 get problems -o json | jq -M --arg re \
+  '^(analog-imc-fr|cgra-pl|cpu-fr|dataflow-pl|ising-digital-pl|organoid-fr|pbit-gb)$' \
+  '
+  [.items[].status.claimedBy // empty] |
+  {cut_node: map(select(test($re))) | length,
+   other_nodes: map(select(test($re) | not)) | length}'
+kubectl --context=kuberoot -n partition-160119 get problems --no-headers | awk '{print $2}' | sort | uniq -c
+kubectl --context=kuberoot -n partition-160119 get problems -o json | jq -M -r \
+  '.items[] |
+  select((.status.replans // 0)>0) |
+  [.metadata.name,.status.claimedBy,.status.replans,.status.phase] |
+  @tsv' \
+  | head -6
+kubectl --context=kuberoot -n kube-system logs cut-1796227279
+kubectl --context=kuberoot -n partition-160119 get receipt slow-batch-organoid-fr-3 -o json | jq -M \
+  '{problem: .spec.problem, finished: .spec.finished, reported: .metadata.creationTimestamp}'
 ```
 
 ## net-transports — QUIC, TCP и отказ UDP
@@ -520,9 +546,11 @@ worker. После возвращения API он записал план со 
 планирования после сетевого зависания; код physis в этой ветке не исправлялся.
 Принятый `ov-partition` снят заново с scheduler на доступном control plane.
 
-Исправления в `captures/live-2026-12` относятся к подготовке стендов и
-сценариям записи: размещение scheduler, UID владельца Workload API,
-фильтрация полных сообщений, ожидание завершения и параметры окон связи.
+Исправления стенда и сценариев включают размещение scheduler, UID владельца
+Workload API, ожидание завершения, параметры окон и читаемый вывод команд.
+При пересъёмке также добавлены проверенные тестами диагностические сообщения
+агента об успешном adoption и device core о генерации ключа. Ошибка stale now
+планировщика, описанная выше, не исправлялась.
 
 ## net-podnet — пересъёмка
 
