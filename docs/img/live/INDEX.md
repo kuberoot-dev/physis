@@ -156,23 +156,27 @@ physis-conformance -kubeconfig $KUBECONFIG -report out/live/conformance-edge.jso
   2>out/live/conformance-stderr.log | fold -s -w 98
 ```
 
-## ov-hierarchy — площадка работает без глобального планировщика
+## ov-hierarchy — пересъёмка
 
 - Файлы: [ov-hierarchy.gif](ov-hierarchy.gif), [ov-hierarchy.png](ov-hierarchy.png).
-- Дата: 2026-12-02T13:57:33+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
-- Полностью живой сюжет: три deployment и Lease, новые смешанные задачи, остановка global, новые задачи DE. После записи восстановлен обычный scheduler.
-- GIF: 27.13 с, 429687 байт. PNG — финальный кадр.
-- Для цитирования: «После scale sched-global --replicas=0 четыре новые задачи DE запланировал site:DE и выполнил sfq-de. Все четыре завершились Succeeded; перед остановкой шесть общих задач выполнила площадка FR.».
-- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh ov-hierarchy 1.3`.
-  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/ov-hierarchy.sh).
+- Дата: 2026-12-02T15:53:53+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
+- Живые global/site планировщики и Lease. Полная команда kubectl scale останавливает sched-global; затем de-1…de-4 планирует site:DE, все четыре Succeeded. Шесть смешанных задач до остановки также Succeeded.
+- PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 346339 байт.
+- Сценарий: [код](../../../hack/demos/live/ov-hierarchy.sh).
 
-Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+Точные команды в кадре:
 
 ```sh
-kc get deploy sched-global sched-site-de sched-site-fr; kc get leases -o custom-columns=LEVEL:.metadata.name,RENEWED:.spec.renewTime | grep -E 'LEVEL|physis'
-kubectl -n hier-135734 get problems -o custom-columns=PROBLEM:.metadata.name,PLANNED_BY:.status.plannedBy,ZONE:.status.plan.zone,SUBSTRATE:.status.claimedBy,PHASE:.status.phase
-kc scale deploy sched-global --replicas=0
-kubectl -n hier-135734 get problems -o custom-columns=PROBLEM:.metadata.name,PLANNED_BY:.status.plannedBy,ZONE:.status.plan.zone,SUBSTRATE:.status.claimedBy,PHASE:.status.phase | grep -E 'PROBLEM|de-'
+kubectl --context=kuberoot -n physis-system get deploy sched-global sched-site-de sched-site-fr; kubectl \
+  --context=kuberoot -n physis-system get leases -o custom-columns=LEVEL:.metadata.name,RENEWED:.spec.renewTime | \
+  grep -E 'LEVEL|physis'
+kubectl --context=kuberoot -n hier-155353 get problems -o \
+  custom-columns=PROBLEM:.metadata.name,BY:.status.plannedBy,ZONE:.status.plan.zone,PHASE:.status.phase
+kubectl --context=kuberoot -n physis-system scale deploy sched-global --replicas=0
+kubectl --context=kuberoot -n hier-155353 get problems -o \
+  custom-columns=PROBLEM:.metadata.name,BY:.status.plannedBy,ZONE:.status.plan.zone,PHASE:.status.phase | grep -E \
+  'PROBLEM|de-'
 ```
 
 ## net-identity — пересъёмка

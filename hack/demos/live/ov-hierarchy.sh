@@ -16,13 +16,13 @@ fi
 quiet "kubectl create namespace $H"
 submit() { printf 'apiVersion: physis.kuberoot.dev/v1alpha1\nkind: Problem\nmetadata: {name: %s, namespace: %s}\nspec: {class: maxcut, instance: {gset: G11}, quality: 0.97, confidence: 0.9, deadlineSeconds: 600, policy: min-carbon, zones: %s}\n' $1 $H "$2" | kubectl apply -f - >/dev/null; }
 say "Три планировщика публикуют Lease: глобальный и две площадки, DE и FR."
-show "kc get deploy sched-global sched-site-de sched-site-fr; kc get leases -o custom-columns=LEVEL:.metadata.name,RENEWED:.spec.renewTime | grep -E 'LEVEL|physis'"
+show "kubectl -n physis-system get deploy sched-global sched-site-de sched-site-fr; kubectl -n physis-system get leases -o custom-columns=LEVEL:.metadata.name,RENEWED:.spec.renewTime | grep -E 'LEVEL|physis'"
 say "Шесть задач, которым подходит любая зона. Глобальный уровень выбирает зону, площадка — подложку."
 for i in 1 2 3 4 5 6; do submit mix-$i '[DE, FR, PL, GB]'; done; sleep 25
-show "kubectl -n $H get problems -o custom-columns=PROBLEM:.metadata.name,PLANNED_BY:.status.plannedBy,ZONE:.status.plan.zone,SUBSTRATE:.status.claimedBy,PHASE:.status.phase"
+show "kubectl -n $H get problems -o custom-columns=PROBLEM:.metadata.name,BY:.status.plannedBy,ZONE:.status.plan.zone,PHASE:.status.phase"
 say "Глобальный уровень останавливается."
-show "kc scale deploy sched-global --replicas=0"
+show "kubectl -n physis-system scale deploy sched-global --replicas=0"
 sleep 20
 say "Работа, привязанная к Германии, продолжает идти: площадка DE планирует её сама."
 for i in 1 2 3 4; do submit de-$i '[DE]'; done; sleep 30
-show "kubectl -n $H get problems -o custom-columns=PROBLEM:.metadata.name,PLANNED_BY:.status.plannedBy,ZONE:.status.plan.zone,SUBSTRATE:.status.claimedBy,PHASE:.status.phase | grep -E 'PROBLEM|de-'"
+show "kubectl -n $H get problems -o custom-columns=PROBLEM:.metadata.name,BY:.status.plannedBy,ZONE:.status.plan.zone,PHASE:.status.phase | grep -E 'PROBLEM|de-'"
