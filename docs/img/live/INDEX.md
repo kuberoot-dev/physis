@@ -40,3 +40,20 @@ deadlineSeconds: 600
 policy: min-carbon
 zones: [DE, FR, PL, GB]
 ```
+
+## ov-quality — три цели качества
+
+- Файлы: [ov-quality.gif](ov-quality.gif), [ov-quality.png](ov-quality.png).
+- Дата: 2026-12-02T13:34:20+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
+- Полностью живой сюжет: три новых dry-run Problem и их планы. Вычисление не запускалось, как и в исходном demo.sh.
+- GIF: 23.51 с, 128120 байт. PNG — финальный кадр.
+- Для цитирования: «Для тех же 1797 цифр цели 0,95 / 0,99 / 1,0 выбрали hdc / pim-dram / cgra. Прогноз энергии: 1,96·10⁻⁷ / 6,35·10⁻⁵ / 0,005891 Дж.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh ov-quality 0.7`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/ov-quality.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+kubectl -n demo get problem classify-q095-133420 -o yaml | sed -n '/^spec:/,/^status:/p' | grep -v status:
+kubectl -n demo get problems -o custom-columns=PROBLEM:.metadata.name,TARGET:.spec.quality,PHASE:.status.phase,PHYSICS:.status.plan.physics,ALGORITHM:.status.plan.algorithm,JOULES:.status.plan.joules | grep -E 'PROBLEM|classify-.*-133420'
+```
