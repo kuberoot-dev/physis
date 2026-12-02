@@ -192,3 +192,25 @@ kubectl -n physis-system get pods id-b-de id-a-fr-fetch id-c-gb -o custom-column
 kubectl -n physis-system logs id-a-fr-fetch -c agent | grep -E 'fetched|fetch:' | cut -c21-118
 kubectl -n physis-system logs id-c-gb-fetch -c agent | grep -E 'refused|fetch' | cut -c21-160 | fold -w 98
 ```
+
+## net-relay — запечатанный ящик и возвращение получателя
+
+- Файлы: [net-relay.gif](net-relay.gif), [net-relay.png](net-relay.png).
+- Дата: 2026-12-02T14:07:13+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
+- Полностью живой сюжет: оба endpoint только api-relay, реальные предключи, удаление B, отправка 6 МиБ, очередь и sealed payload, возврат B и подтверждение.
+- GIF: 38.28 с, 1363830 байт. PNG — финальный кадр.
+- Для цитирования: «При удалённом relay-b в API ожидали 24 bundle-сообщения, запечатанные на его предключ. После возвращения B получил 6291456 байт, A увидел acknowledged dataset.bin, а ящик B опустел до 0.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh net-relay 1.5`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/net-relay.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+kubectl get substrate relay-a relay-b -o custom-columns=NAME:.metadata.name,ZONE:.spec.zone,ENDPOINTS:.status.endpoints[*].transport,PREKEY:.status.prekeys[0].id
+kubectl -n physis-system delete pod relay-b; kubectl -n physis-system get pods -l substrate=relay-b
+kubectl -n physis-system get messages -l physis.kuberoot.dev/to=alxd4layawf57jwnyivtl6dzufjdbyp45qtpqsktc2euoygvwfz32wa -o custom-columns=NAME:.metadata.name,KIND:.spec.kind,PREKEY:.spec.prekey,EXPIRES:.spec.expires --sort-by=.metadata.name | head -5; kubectl -n physis-system get messages -l physis.kuberoot.dev/to=alxd4layawf57jwnyivtl6dzufjdbyp45qtpqsktc2euoygvwfz32wa --no-headers | wc -l
+kubectl -n physis-system get message m-0b50c9f0120d89d7a6b87a2f4b8ee1ec -o jsonpath='{.spec.payload}' | head -c 96; echo
+kubectl -n physis-system logs relay-b -c agent | grep -E 'relay:|bundle' | cut -c21-118 | tail -3
+kubectl -n physis-system logs relay-a-send -c agent | grep -i -E 'deliver|acknowledg' | cut -c21-118 | tail -2
+kubectl -n physis-system get messages -l physis.kuberoot.dev/to=alxd4layawf57jwnyivtl6dzufjdbyp45qtpqsktc2euoygvwfz32wa --no-headers | wc -l
+```
