@@ -335,3 +335,23 @@ as physis-agent-cpu-pl -n physis-system delete message m-fr-to-de-150705 2>&1 | 
 as physis-agent-cpu-pl patch substrate cpu-fr --subresource=status --type merge -p '{"status":{"boxKey":"00"}}' 2>&1 | fold -w 98
 as physis-agent-cpu-de -n physis-system delete message m-fr-to-de-150705
 ```
+
+## net-attest — живые задержки и географические ограничения
+
+- Файлы: [net-attest.gif](net-attest.gif), [net-attest.png](net-attest.png).
+- Дата: 2026-12-02T15:09:46+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
+- Полностью живые RTT, Attestation и пересчёт вердиктов. Оба якоря в одном дата-центре; координаты являются подписанным заявлением оператора, не GPS. Физики/зоны агентов моделируются, измерения сети реальные.
+- GIF: 27.78 с, 225048 байт. PNG — финальный кадр.
+- Для цитирования: «loc-live-de получил Refuted, loc-live-fi — Inconclusive. Радиусы ограничивающих дисков: DE 91/55 км, FI 40/76 км; заявленные координаты якорей 60.29,24.99 с погрешностью 20 км.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh net-attest 1.3`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/net-attest.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+kubectl -n physis-system get pods -l app=physis-locate-stand -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName,IP:.status.podIP
+kubectl -n physis-system get configmap anchors -o json | jq -r '.data[] | fromjson | [.name,.lat,.lon,.uncertaintyKm] | @tsv'
+kubectl -n physis-system logs loc-live-ws2 -c agent --since=2m | grep 'answered in' | tail -4 | cut -c21-118
+kubectl get attestations loc-live-fi loc-live-de
+physis-locate check -kubeconfig $KUBECONFIG -zones hack/attestation-zones-fi-ee.geojson | sed -n '/^loc-live-/,+3p'
+```
