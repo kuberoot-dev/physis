@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -uo pipefail; cd "$(dirname "$0")/../../.."; . hack/demos/live/px.sh
+set -uo pipefail; cd "$(dirname "$0")/../../.."; . hack/demos/live/edge.sh
 P=maxcut-g11-$STAMP
 say "Задача описывает результат, а не способ: разрезать граф G11 с качеством 0,97 за десять минут, с наименьшим углеродом, в одной из четырёх зон."
 cat > out/live/$P.yaml <<YAML

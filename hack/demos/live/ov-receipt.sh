@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -uo pipefail; cd "$(dirname "$0")/../../.."; . hack/demos/live/px.sh
+set -uo pipefail; cd "$(dirname "$0")/../../.."; . hack/demos/live/edge.sh
 P=$(kubectl -n demo get problems --sort-by=.metadata.creationTimestamp -o name | grep maxcut-g11 | tail -1 | cut -d/ -f2)
 R=$(kubectl -n demo get problem $P -o jsonpath='{.status.result.receipt}')
 S=$(kubectl -n demo get problem $P -o jsonpath='{.status.claimedBy}')

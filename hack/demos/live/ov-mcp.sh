@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -uo pipefail; cd "$(dirname "$0")/../../.."; . hack/demos/live/px.sh
+set -uo pipefail; cd "$(dirname "$0")/../../.."; . hack/demos/live/edge.sh
 quiet "kubectl create namespace mcp-demo"
 RID=demo-$STAMP
 # mcp <method> <params-json> [wait]: one JSON-RPC call to physis-mcp over stdio, after the handshake.

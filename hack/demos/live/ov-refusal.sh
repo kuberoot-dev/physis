@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -uo pipefail; cd "$(dirname "$0")/../../.."; . hack/demos/live/px.sh
+set -uo pipefail; cd "$(dirname "$0")/../../.."; . hack/demos/live/edge.sh
 P=impossible-$STAMP
 say "Невыполнимый запрос: точный разрез большого графа G22 с уверенностью 0,999 за одну секунду."
 problem $P "{class: maxcut, instance: {gset: G22}, quality: 1.0, confidence: 0.999, deadlineSeconds: 1, policy: fastest}"

@@ -8,3 +8,15 @@ show() { printf '\033[1;33m$ '; type_out "$*"; printf '\033[0m\n'; sleep 0.4; ev
 quiet() { eval "$@" >/dev/null 2>&1; }
 D=${D:-out/workshop}
 export KUBECONFIG=$PWD/$D/cluster.kubeconfig
+
+# Pin every scene command to the selected stand, including helper calls.
+kubectl() {
+  command kubectl --context=kuberoot "$@"
+  local rc=$?
+  case " $* " in
+    *" apply "*|*" create "*|*" delete "*|*" patch "*|*" scale "*|*" label "*)
+      printf '\n- %s: сцена %s, kubectl mutation (rc=%s): %s\n' "$(date -u +%FT%TZ)" "${SCENE:-setup}" "$rc" "$*" >> SESSION_LOG.md ;;
+  esac
+  return "$rc"
+}
+export GOFLAGS=-p=2

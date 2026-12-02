@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -uo pipefail; cd "$(dirname "$0")/../../.."; . hack/demos/live/px.sh
+set -uo pipefail; cd "$(dirname "$0")/../../.."; . hack/demos/live/edge.sh
 say "Две одинаковые задачи в Германии с наименьшим углеродом. Первую нужно сделать за десять минут, вторую можно отложить на сутки."
 problem now-$STAMP "{class: maxcut, instance: {gset: G11}, quality: 0.97, confidence: 0.9, deadlineSeconds: 600, policy: min-carbon, zones: [DE], dryRun: true}"
 problem later-$STAMP "{class: maxcut, instance: {gset: G11}, quality: 0.97, confidence: 0.9, deadlineSeconds: 86400, deferrable: true, policy: min-carbon, zones: [DE], dryRun: true}"

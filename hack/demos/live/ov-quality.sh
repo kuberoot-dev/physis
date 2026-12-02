@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -uo pipefail; cd "$(dirname "$0")/../../.."; . hack/demos/live/px.sh
+set -uo pipefail; cd "$(dirname "$0")/../../.."; . hack/demos/live/edge.sh
 say "Одна и та же задача классификации 1797 цифр с тремя целями по качеству. Это пробные прогоны: планировщик строит план и ничего не запускает."
 for q in 095 099 100; do
   qq=$(echo $q | sed 's/^\(.\)/\1./')
