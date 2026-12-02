@@ -35,6 +35,7 @@ import (
 	v1 "github.com/kuberoot-dev/physis/api/v1alpha1"
 	"github.com/kuberoot-dev/physis/pkg/device"
 	"github.com/kuberoot-dev/physis/pkg/devicelink"
+	"github.com/kuberoot-dev/physis/pkg/dra"
 	"github.com/kuberoot-dev/physis/pkg/grid"
 	"github.com/kuberoot-dev/physis/pkg/identity"
 	"github.com/kuberoot-dev/physis/pkg/instances"
@@ -66,18 +67,19 @@ var (
 )
 
 type agent struct {
-	c      *kube.Client
-	model  *device.Model
-	signer signer
-	link   *devicelink.Link // the device core, when computing and signing are outside the agent
-	loader *instances.Loader
-	sem    chan struct{}
-	mu     sync.Mutex
-	outbox []pending
-	local  *learn.Store // the agent's own results: the local level of planning
-	grid   *grid.Series
-	best   map[string]float64
-	cut    time.Time // simulated partition: no API calls before this
+	adopted bool // logged only after the first successful adopting heartbeat
+	c       *kube.Client
+	model   *device.Model
+	signer  signer
+	link    *devicelink.Link // the device core, when computing and signing are outside the agent
+	loader  *instances.Loader
+	sem     chan struct{}
+	mu      sync.Mutex
+	outbox  []pending
+	local   *learn.Store // the agent's own results: the local level of planning
+	grid    *grid.Series
+	best    map[string]float64
+	cut     time.Time // simulated partition: no API calls before this
 	// endpoints of the identity, published with every heartbeat.
 	endpoints []v1.Endpoint
 	// box key of the identity and its signature, published likewise.
@@ -319,10 +321,12 @@ func (a *agent) heartbeat(ctx context.Context) {
 			BoxKey: a.boxKey, BoxKeySignature: a.boxKeySig, Holds: a.holds(),
 			Prekeys: a.publishedPrekeys()}}
 	s.Meta.Name = *name
+	adopting := false
 	if cur, err := a.c.GetSubstrate(ctx, *name); err == nil {
 		s.Meta = cur.Meta
 		if *adopt {
 			s.Spec = cur.Spec
+			adopting = true
 		}
 		s.Status.RetiredKeys = cur.Status.RetiredKeys
 		if cur.Status.PublicKey != "" && cur.Status.PublicKey != s.Status.PublicKey {
@@ -336,6 +340,13 @@ func (a *agent) heartbeat(ctx context.Context) {
 	}
 	if _, err := a.c.ApplySubstrate(ctx, s); err != nil {
 		log.Printf("heartbeat: %v", err)
+	} else if adopting && !a.adopted {
+		source := s.Meta.Annotations[dra.SourceAnnotation]
+		if source == "" {
+			source = "external publisher"
+		}
+		log.Printf("INFO adopted substrate %s published by %s; keeping its spec", *name, source)
+		a.adopted = true
 	}
 }
 
