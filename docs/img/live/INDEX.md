@@ -3,7 +3,7 @@
 Записи выполняются внутри builder тенанта `tenant-physis` workshop-кластера.
 Исходные `.cast` сохранены в `out/live/` (не в Git). Формат первоначальной записи: 100×30;
 девять переснятых сцен — 120×36,
-DejaVu Sans Mono 16 px, monokai. Все команды исполнялись при записи;
+DejaVu Sans Mono (16 px, partition 14 px), monokai. Все команды исполнялись при записи;
 старые результаты не воспроизводятся. Энергия и углерод — модельные прогнозы;
 экзотические физики эмулируются обычными процессорами.
 
@@ -104,7 +104,7 @@ kubectl -n demo get problems -o custom-columns=PROBLEM:.metadata.name,START:.sta
 - Дата: 2026-12-02T15:49:04+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
 - Живой отказ: phase=Rejected, claimedBy="none", QualityUnreachable, квитанций 0. Причины приведены целыми строками.
 - PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
-- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 133712 байт.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 21.57 с, 133712 байт.
 - Сценарий: [код](../../../hack/demos/live/ov-refusal.sh).
 
 Точные команды в кадре:
@@ -147,7 +147,7 @@ call plan '{"class":"maxcut","instance":{"gset":"G22"},"quality":1.0,"confidence
 - Дата: 2026-12-02T15:49:47+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
 - Все 17 проверок выполнены на живом edge: 17/17 passed, 0 Core failures. stderr сохранён отдельно; описания перенесены без обрезки.
 - PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
-- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 117979 байт.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 30.08 с, 117979 байт.
 - Сценарий: [код](../../../hack/demos/live/ov-conformance.sh).
 
 Точные команды в кадре:
@@ -163,7 +163,7 @@ physis-conformance -kubeconfig $KUBECONFIG -report out/live/conformance-edge.jso
 - Дата: 2026-12-02T15:53:53+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
 - Живые global/site планировщики и Lease. Полная команда kubectl scale останавливает sched-global; затем de-1…de-4 планирует site:DE, все четыре Succeeded. Шесть смешанных задач до остановки также Succeeded.
 - PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
-- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 346339 байт.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 20.15 с, 346339 байт.
 - Сценарий: [код](../../../hack/demos/live/ov-hierarchy.sh).
 
 Точные команды в кадре:
@@ -186,7 +186,7 @@ kubectl --context=kuberoot -n hier-155353 get problems -o \
 - Дата: 2026-12-02T15:51:22+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
 - Живая передача 3145728 байт между разными узлами по HTTPS. Держатель B (DE/EU) отказал агенту C (GB/UK): identity: refused by policy, the data allows [EU]. Зоны и юрисдикции — свойства модели; физически VM в Helsinki.
 - PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
-- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 273009 байт.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 26.66 с, 273009 байт.
 - Сценарий: [код](../../../hack/demos/live/net-identity.sh).
 
 Точные команды в кадре:
@@ -253,7 +253,7 @@ kubectl -n net-move get receipt big-141146-cpu-fr-92 -o json | jq '.spec | {subs
 - Дата: 2026-12-02T16:01:19+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
 - Живой link down/up worker kuberoot-f01457: 16:02:20–16:03:21 UTC. Полные kubectl/jq считают claimedBy по подложкам узлов: в итоге cut_node=32, other_nodes=29, всего 61 Succeeded. Невзятые p26…p31 перепланированы на cpu-de. slow-batch завершилась внутри разрыва (16:02:53.085515027), квитанция опубликована после возврата сети (16:03:21).
 - PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
-- Терминал 120×36, DejaVu Sans Mono 14 px, 32 цвета, 5 fps, monokai. GIF 1185652 байт.
+- Терминал 120×36, DejaVu Sans Mono 14 px, 32 цвета, 5 fps, monokai. GIF 40.86 с, 1185652 байт.
 - Сценарий: [код](../../../hack/demos/live/ov-partition.sh).
 
 Точные команды в кадре:
@@ -357,7 +357,7 @@ physis-submit verify -receipt out/live/edge/signed/receipt-145854.json | fold -w
 - Дата: 2026-12-02T15:55:04+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
 - В кадре cat полного Message manifest и полные kubectl --as=system:serviceaccount:physis-system:… команды. Свой sender принят; forged sender и чужое удаление отклонены admission policy; чужой substrate/status отклонён RBAC; получатель удалил письмо. Синтетические payload/signature проверяют допуск API, не криптографическую доставку. GIF оптимизирован до 64 цветов.
 - PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
-- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 1056419 байт.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 27.98 с, 1056419 байт.
 - Сценарий: [код](../../../hack/demos/live/net-mailbox-policy.sh).
 
 Точные команды в кадре:
@@ -403,7 +403,7 @@ physis-locate check -kubeconfig $KUBECONFIG -zones hack/attestation-zones-fi-ee.
 - Дата: 2026-12-02T15:54:42+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
 - Живой ResourceSlice → bridge → агент с -adopt. В кадре INFO adopted substrate dra-rack-7-cpu0 published by dra:cpu.example.com/rack-7/cpu0; keeping its spec. Задача via-dra-155442 завершена именно dra-rack-7-cpu0, quality=0.9858156028368794. ResourceSlice — стендовый fixture, не аппаратный DRA-драйвер; activePowerW=9 имеет ref:dra, opsPerSecond — assumption.
 - PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
-- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 435332 байт.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 25.25 с, 435332 байт.
 - Сценарий: [код](../../../hack/demos/live/ov-dra.sh).
 
 Точные команды в кадре:
@@ -428,7 +428,7 @@ kubectl --context=kuberoot -n dra-demo get problem via-dra-155442 -o \
 - Дата: 2026-12-02T15:53:28+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
 - Живой wasmtime 51.0.0, GOOS=wasip1. Новый ключ создан device core в свежем каталоге /work/physis-wasi-retake/device-state; INFO generated substrate key inside WASI sandbox содержит SHA256 публичного ключа. Три задачи Succeeded; квитанция sandboxed-1-155328 проверена: signature verifies. Доступны только /state и /data; CH — модельная юрисдикция. Старый каталог состояния сохранён.
 - PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
-- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 175569 байт.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 23.97 с, 175569 байт.
 - Сценарий: [код](../../../hack/demos/live/ov-wasi.sh).
 
 Точные команды в кадре:
@@ -558,7 +558,7 @@ Workload API, ожидание завершения, параметры окон
 - Дата: 2026-12-02T16:02:52+00:00. Живая запись внутри builder tenant-physis, physis-net pn2 (control plane kuberoot-13b041, 10.244.21.71) + pn1 (worker kuberoot-a9ad7f, 10.244.21.72), сохранённый образ `media-net.img`.
 - Живая сеть двух узлов physis-net: e2e 0 failure(s). Ядро не поддерживает WireGuard, показан честный fallback wireguard-go. Pod IP, ClusterIP и DNS вернули web-2; после переноса на другой узел identity ClusterIP 10.201.102.78 вернул web-1603. selector="none" виден. EU допущен, UK получает таймаут по политике.
 - PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
-- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 1311697 байт.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 43.72 с, 1311697 байт.
 - Сценарий: [код](../../../hack/demos/live/net-podnet.sh).
 
 Точные команды в кадре:
@@ -590,7 +590,7 @@ kubectl --context=kuberoot -n physis-net-demo exec client-uk -- wget -T3 -qO- ht
 
 ## Проверка комплектности и сохранённый стенд
 
-Все 23 сцены имеют GIF, PNG и исходный cast. GIF: 22,43–47,73 с,
+При первоначальной проверке все 23 сцены имели GIF, PNG и исходный cast. GIF: 22,43–47,73 с,
 максимум 1 363 830 байт. Проверены размеры и тайминги всех файлов,
 прочитаны транскрипты; PNG и реальные кадры нескольких GIF открыты визуально,
 включая финальный net-podnet. Кириллица отображается корректно.
@@ -605,3 +605,32 @@ VMInstance и VM p1, p2, p3, px1, pn1, pn2 переведены в `Halted`,
 `out/live/final-stand-state.txt`, `out/live/cleanup.log`,
 `out/live/recording-journal.txt`, `out/live/netd-e2e-prep.txt`.
 Полный журнал действий и состояние записаны в `SESSION_LOG.md`.
+
+## Проверка пересъёмки 2026-12-02
+
+Пересняты все восемь заказанных сцен и дополнительно `net-podnet`.
+Каждая записана внутри builder, каждый PNG открыт перед отдельным коммитом.
+Дополнительно проверены кадры самих GIF (полный mailbox manifest и DRA).
+Все 27 SHA256 (GIF, PNG, cast) совпадают с builder. Девять GIF: 20,15–43,72 с,
+максимум 1 311 697 байт. В транскриптах нет команд-помощников, PodSecurity/klog
+и строк шире 120 колонок. Полные команды и наблюдённые результаты приведены выше.
+
+Диагностические изменения закоммичены отдельно: `8433e13` (agent adoption),
+`91564f0` (device key generation). `nice GOFLAGS=-p=2 go test ./...` внутри
+builder завершился успешно, включая оба новых теста. Живой conformance —
+17/17; сетевой e2e — 0 failure(s). Fingerprint из WASI-журнала совпал с SHA256
+публичного ключа, опубликованного в API.
+
+Все обязательные сцены показаны живьём. Ограничения стенда сохраняются:
+ResourceSlice DRA — fixture, вычислительные физики эмулируются CPU,
+юрисдикции задаются моделью. В `net-podnet` нет kernel WireGuard — показан
+работающий userspace fallback. Статьи `overview.ru.md` и `article-network.ru.md`
+при пересъёмке не менялись.
+
+После проверки все шесть VMInstance/VM переведены в `Halted`, шесть
+HelmRelease приостановлены; VMI отсутствуют. Все 25 deployment physis-system
+сведены к нулю, WASI остановлен. Сохранены 12 VMDisk и builder 4/4 Running,
+включая исходники, сборки, cast и оба каталога состояния WASI.
+Доказательства: `out/live/retake-validation.json`, `retake-builder.sha256`,
+`retake-evidence.tgz`, `retake-workloads-stopped.txt`, `retake-cleanup.log`,
+`retake-final-state.json`; подробный журнал — `SESSION_LOG.md`.
