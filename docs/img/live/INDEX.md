@@ -291,3 +291,26 @@ kubectl -n physis-system exec tr-h -c blocker -- iptables -I INPUT -p udp --dpor
 kubectl -n physis-system logs tr-fr2-143316 -c agent | grep -E 'fetch' | cut -c21-260 | fold -w 98
 kubectl -n physis-system exec tr-h -c blocker -- iptables -L INPUT -n -v | head -3 | cut -c1-98
 ```
+
+## net-signed — мандат, подпись и проверка квитанции
+
+- Файлы: [net-signed.gif](net-signed.gif), [net-signed.png](net-signed.png).
+- Дата: 2026-12-02T14:58:54+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
+- Полностью живая сцена. На время включён require-signed, затем восстановлена исходная команда scheduler. JurisdictionNotAllowed у успешной задачи относится к отсеянным альтернативам; Warning unknown field status сохранён в кадре. Проверка без -key подтверждает подпись вложенным ключом, но сама по себе не устанавливает доверие к нему.
+- GIF: 40.14 с, 699567 байт. PNG — финальный кадр.
+- Для цитирования: «Подписанная ботом задача завершилась; остальные получили SignerNotDelegated, SignatureInvalid и SignatureMissing. Квитанция содержит workload, submitter и mandateID; офлайн-проверка сообщает signature verifies.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh net-signed 1.3`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/net-signed.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+physis-submit mandate -key out/live/edge/signed/person.key -principal stand-person -namespace net-signed -name stand-person -delegate physis:ehmld2vjx6la4c3xlwcm4oz3hnfijrvbrtgdepuujenon5ot3656wdi=planner-bot -kubeconfig $KUBECONFIG | cut -c1-98
+physis-submit sign -key out/live/edge/signed/bot.key -f out/live/edge/signed/signed-145854.json -kubeconfig $KUBECONFIG | cut -c1-98
+kubectl apply -f out/live/edge/signed/unsigned-145854.json
+physis-submit sign -key out/live/edge/signed/stranger.key -f out/live/edge/signed/stranger-145854.json -kubeconfig $KUBECONFIG | cut -c1-98
+jq '.spec.quality = 0.5' out/live/edge/signed/tampered-145854.signed.json | kubectl apply -f -
+kubectl -n net-signed get problems -o custom-columns=NAME:.metadata.name,PHASE:.status.phase,CODES:.status.reasonCodes | grep -E 'NAME|-145854'
+kubectl -n net-signed get receipt signed-145854-cpu-fr-125 -o json > out/live/edge/signed/receipt-145854.json; jq -r '.spec | .workload, .submitter, .mandateID' out/live/edge/signed/receipt-145854.json | cut -c1-98
+physis-submit verify -receipt out/live/edge/signed/receipt-145854.json | fold -w 98
+```
