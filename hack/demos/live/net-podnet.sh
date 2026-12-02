@@ -35,7 +35,7 @@ show "kubectl -n $NSD exec client-eu -- wget -T3 -qO- http://$WEBCLUSTER/who"
 show "kubectl -n $NSD exec client-eu -- wget -T3 -qO- http://web.$NSD.svc.cluster.local/who"
 WEBID=$(kubectl -n $NSD get svc web-id -o jsonpath='{.spec.clusterIP}')
 say "Сервис web-id указывает не на поды, а на идентичность. Переносим её на другой узел: старый под удалён, новый запущен с тем же ключом."
-show "kubectl -n $NSD get svc web-id -o custom-columns=NAME:.metadata.name,CLUSTER-IP:.spec.clusterIP,IDENTITY:.metadata.annotations.physis\\.kuberoot\\.dev/identity | cut -c1-98"
+show "kubectl -n $NSD get svc web-id -o json | jq '{name:.metadata.name, clusterIP:.spec.clusterIP, identity:.metadata.annotations[\"physis.kuberoot.dev/identity\"], selector:.spec.selector}'"
 other=$A; [ "$(kubectl -n $NSD get pod $WP -o jsonpath='{.spec.nodeName}')" = "$A" ] && other=$B
 NEW=web-$(date +%H%M)
 quiet "kubectl -n $NSD delete pod $WP --wait"
