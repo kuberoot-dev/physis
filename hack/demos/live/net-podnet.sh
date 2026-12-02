@@ -4,10 +4,18 @@
 # prep: KEEP=1 run of hack/physis-net-e2e.sh in namespace physis-net-demo.
 set -uo pipefail; cd "$(dirname "$0")/../../.."
 D=out/live/net; . hack/demos/live/lib.sh
-nodeapi() { kubectl --kubeconfig $D/trust/admin.kubeconfig --server https://127.0.0.1:$1 "${@:2}"; }
+nodeapi() {
+  local server="https://127.0.0.1:$1"
+  [ "$1" != 50041 ] || server=${PN1_NODE_API:-$server}
+  [ "$1" != 50042 ] || server=${PN2_NODE_API:-$server}
+  kubectl --kubeconfig $D/trust/admin.kubeconfig --server "$server" "${@:2}"
+}
 NSD=physis-net-demo
 if [ "${1:-}" = prep ]; then
-  NS=$NSD KEEP=1 OUT=out/live/netd-e2e-prep.txt KUBECONFIG=$KUBECONFIG hack/physis-net-e2e.sh; exit 0
+  sed -e 's@K="kubectl @K="kubectl --context=kuberoot @' \
+      -e 's@go build -o out/netd/physis-netd-host ./cmd/physis-netd@cp /work/live-built/usr/local/bin/physis-netd out/netd/physis-netd-host@' \
+      hack/physis-net-e2e.sh > hack/physis-net-live-prebuilt.sh
+  NS=$NSD KEEP=1 OUT=out/live/netd-e2e-prep.txt KUBECONFIG=$KUBECONFIG bash hack/physis-net-live-prebuilt.sh; exit $?
 fi
 eval "$(sed -n '/^claim()/,/^idof()/p; /^pod() {/,/^}/p' hack/physis-net-e2e.sh)"
 K=kubectl; NS=$NSD; W=out/netd/k8s-e2e; IMAGE=busybox:1.37
