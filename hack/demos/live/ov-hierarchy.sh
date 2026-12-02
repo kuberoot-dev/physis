@@ -15,7 +15,7 @@ if [ "${1:-}" = done ]; then
 fi
 quiet "kubectl create namespace $H"
 submit() { printf 'apiVersion: physis.kuberoot.dev/v1alpha1\nkind: Problem\nmetadata: {name: %s, namespace: %s}\nspec: {class: maxcut, instance: {gset: G11}, quality: 0.97, confidence: 0.9, deadlineSeconds: 600, policy: min-carbon, zones: %s}\n' $1 $H "$2" | kubectl apply -f - >/dev/null; }
-say "Три уровня планирования объявляют о себе объектами Lease: глобальный уровень и площадки DE и FR."
+say "Три планировщика публикуют Lease: глобальный и две площадки, DE и FR."
 show "kc get deploy sched-global sched-site-de sched-site-fr; kc get leases -o custom-columns=LEVEL:.metadata.name,RENEWED:.spec.renewTime | grep -E 'LEVEL|physis'"
 say "Шесть задач, которым подходит любая зона. Глобальный уровень выбирает зону, площадка — подложку."
 for i in 1 2 3 4 5 6; do submit mix-$i '[DE, FR, PL, GB]'; done; sleep 25
