@@ -499,3 +499,41 @@ worker. После возвращения API он записал план со 
 Исправления в `captures/live-2026-12` относятся к подготовке стендов и
 сценариям записи: размещение scheduler, UID владельца Workload API,
 фильтрация полных сообщений, ожидание завершения и параметры окон связи.
+
+## net-podnet — сеть pod-ов и сервисов без kube-proxy
+
+- Файлы: [net-podnet.gif](net-podnet.gif), [net-podnet.png](net-podnet.png).
+- Дата: 2026-12-02T15:30:17+00:00. Стенд: physis-net, `media-net.img`; CP kuberoot-13b041 (VM pn2), worker kuberoot-a9ad7f (VM pn1).
+- Полностью живая двухузловая сеть; kernel WireGuard недоступен, fallback в userspace явно показан. E2E перед записью: 0 failure(s). Сервис web-id без selector привязан к physis-идентичности; политика блокирует UK молча, поэтому клиент наблюдает таймаут.
+- GIF: 47.73 с, 995799 байт. PNG — финальный кадр.
+- Для цитирования: «physis-netd поднял userspace WireGuard. Pod IP, ClusterIP и DNS вернули web-2; после переноса на другой узел тот же identity ClusterIP 10.201.20.185 вернул web-1531. EU допущен, UK заблокирован (таймаут wget).».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh net-podnet 1.5`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/net-podnet.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+kubectl get nodes -o custom-columns=NAME:.metadata.name,STATUS:.status.conditions[-1].type,PODS:.spec.podCIDR
+nodeapi 50041 get nodeservices | grep -E 'NAME|netd|kube-proxy|flannel|cilium'
+nodeapi 50042 get --raw /apis/node.kuberoot.dev/v1alpha1/nodeservices/physis-netd/log | grep -E 'tunnel|WireGuard' | tail -3 | cut -c1-98
+kubectl -n physis-net-demo get pods -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName,IP:.status.podIP
+kubectl -n physis-net-demo exec client-eu -- wget -T3 -qO- http://10.200.0.6:8080/who
+kubectl -n physis-net-demo exec client-eu -- wget -T3 -qO- http://10.201.119.43/who
+kubectl -n physis-net-demo exec client-eu -- wget -T3 -qO- http://web.physis-net-demo.svc.cluster.local/who
+kubectl -n physis-net-demo get svc web-id -o json | jq '{name:.metadata.name, clusterIP:.spec.clusterIP, identity:.metadata.annotations["physis.kuberoot.dev/identity"], selector:.spec.selector}'
+kubectl -n physis-net-demo get pods -l app=web -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName,IP:.status.podIP
+kubectl -n physis-net-demo exec client-eu -- wget -T3 -qO- http://10.201.20.185/who
+kubectl -n physis-net-demo exec client-uk -- wget -T3 -qO- http://10.201.20.185/who 2>&1 || echo refused
+```
+
+Подготовка и адреса node API:
+
+```sh
+bash hack/demos/live/join-net-in-builder.sh 10.244.21.71 10.244.21.72
+export PN1_NODE_API=https://10.244.21.71:50000 PN2_NODE_API=https://10.244.21.72:50000
+bash hack/demos/live/net-podnet.sh prep
+```
+
+Имена PN1/PN2 в сценарии означают порядок control plane/worker,
+а не номера VM. Worker pn1 уменьшен до 4 GiB из-за нехватки свободных
+memory requests workshop-кластера; control plane pn2 оставлен с 8 GiB.
