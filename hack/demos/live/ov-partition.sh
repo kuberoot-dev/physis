@@ -7,7 +7,7 @@ if [ "${1:-}" = prep ]; then
   sleep 20
   exit 0
 fi
-quiet "kubectl create namespace $NS"
+quiet "kubectl create namespace $NS --dry-run=client -o yaml | kubectl apply -f -"
 subs=$(kubectl -n physis-system get pods -l app=physis-agent -o wide --no-headers | awk -v w=$WORKER '$7==w {print $1}' | sed -E 's/^agent-(.*)-[a-z0-9]+-[a-z0-9]+$/\1/' | paste -sd'|' -)
 stream() { for i in $(seq 1 60); do printf 'apiVersion: physis.kuberoot.dev/v1alpha1\nkind: Problem\nmetadata: {name: p%s, namespace: %s}\nspec: {class: maxcut, instance: {gset: G11}, quality: 0.97, confidence: 0.9, deadlineSeconds: 600, policy: min-carbon, physics: [cpu], zones: [FR, DE]}\n' $i $NS | kubectl apply -f - >/dev/null; sleep 2; done; }
 count() { kubectl -n $NS get problems -o jsonpath='{range .items[*]}{.status.claimedBy}{"\n"}{end}' | awk -v re="^($subs)$" 'NF{ if ($0 ~ re) w++; else o++ } END {printf "взяли подложки отрезанного узла: %d   остальных узлов: %d\n", w, o}'; }
@@ -16,7 +16,7 @@ say "Запускается поток из 60 задач, по одной ка�
 stream & S=$!
 sleep 30; show count
 say "Культура берёт долгую задачу до разрыва. Её квитанция покажет время завершения."
-problem "$NS" slow-batch '{"class":"classify","instance":{"digits":{"size":100,"offset":0}},"quality":0.9,"confidence":0.9,"deadlineSeconds":900,"policy":"min-energy","physics":["organoid"]}'
+problem "$NS" slow-batch '{"class":"classify","instance":{"digits":{"size":500,"offset":0}},"quality":0.9,"confidence":0.9,"deadlineSeconds":900,"policy":"min-energy","physics":["organoid"]}'
 wait_phase "$NS" slow-batch Running 90 || exit 1
 show "kubectl -n $NS get problem slow-batch -o custom-columns=PHASE:.status.phase,CLAIMED:.status.claimedBy,AT:.status.claimedAt,SECONDS:.status.plan.seconds"
 say "Единственный сетевой интерфейс узла отключается на 60 секунд."
@@ -47,5 +47,3 @@ show "kubectl -n $NS get problems -o json | jq -r '.items[] | select((.status.re
 show "kubectl -n kube-system logs cut-$STAMP"
 R=$(kubectl -n "$NS" get problem slow-batch -o jsonpath='{.status.result.receipt}')
 show "kubectl -n $NS get receipt $R -o json | jq '{problem: .spec.problem, finished: .spec.finished, reported: .metadata.creationTimestamp}'"
-say "Квитанции работы отрезанного узла: сеть пропала в $CUT_AT на 60 секунд. Квитанции, подписанные во время разрыва, попали в API-сервер после восстановления связи."
-show "kubectl -n $NS get receipts -o json | jq -r --arg re '^($subs)\$' '.items[] | select(.spec.substrate|test(\$re)) | [.spec.problem, .spec.substrate, \"finished \"+(.spec.finished|.[11:19]), \"reported \"+(.metadata.creationTimestamp|.[11:19])] | @tsv' | sort -k4 | column -t | tail -8"
