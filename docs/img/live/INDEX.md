@@ -78,3 +78,21 @@ physis-submit verify -receipt out/live/receipt.json -key $KEY
 jq '.spec.deviceJoules = 0.001' out/live/receipt.json > out/live/receipt-tampered.json
 physis-submit verify -receipt out/live/receipt-tampered.json -key $KEY
 ```
+
+## ov-deferred — отложенный старт в чистое окно
+
+- Файлы: [ov-deferred.gif](ov-deferred.gif), [ov-deferred.png](ov-deferred.png).
+- Дата: 2026-12-02T13:38:21+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
+- Полностью живой сюжет: две новые одинаковые задачи с дедлайнами 600 и 86400 секунд, текущие часы и выбранные времена старта/CI.
+- GIF: 27.57 с, 116963 байт. PNG — финальный кадр.
+- Для цитирования: «При времени записи 2 декабря 13:38 UTC суточный дедлайн позволил выбрать 3 декабря 11:00 UTC. Прогноз CI для Германии уменьшился с 341,89 до 339,61 г CO₂/кВт·ч; оба плана — dry-run.».
+- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh ov-deferred 0.8`.
+  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/ov-deferred.sh).
+
+Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+
+```sh
+kubectl -n demo get problem later-133821 -o jsonpath='{.spec}' | jq -c '{deadlineSeconds, deferrable, policy, zones}'
+date -u +%FT%TZ
+kubectl -n demo get problems -o custom-columns=PROBLEM:.metadata.name,START:.status.plan.start,CI:.status.plan.ci,GCO2:.status.plan.gco2 | grep -E 'PROBLEM|133821' | grep -E 'PROBLEM|now-|later-'
+```
