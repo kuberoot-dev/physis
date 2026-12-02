@@ -97,23 +97,26 @@ date -u +%FT%TZ
 kubectl -n demo get problems -o custom-columns=PROBLEM:.metadata.name,START:.status.plan.start,CI:.status.plan.ci,GCO2:.status.plan.gco2 | grep -E 'PROBLEM|133821' | grep -E 'PROBLEM|now-|later-'
 ```
 
-## ov-refusal — отказ до выполнения
+## ov-refusal — пересъёмка
 
 - Файлы: [ov-refusal.gif](ov-refusal.gif), [ov-refusal.png](ov-refusal.png).
-- Дата: 2026-12-02T13:40:37+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
-- Полностью живой сюжет: новый невозможный Problem, код и причины отказа, отсутствие захвата и квитанции.
-- GIF: 28.38 с, 390132 байт. PNG — финальный кадр.
-- Для цитирования: «Запрос точного G22 с уверенностью 0,999 и дедлайном 1 с отклонён с QualityUnreachable. claimedBy пуст, число квитанций — 0.».
-- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh ov-refusal 1`.
-  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/ov-refusal.sh).
+- Дата: 2026-12-02T15:49:04+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
+- Живой отказ: phase=Rejected, claimedBy="none", QualityUnreachable, квитанций 0. Причины приведены целыми строками.
+- PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 133712 байт.
+- Сценарий: [код](../../../hack/demos/live/ov-refusal.sh).
 
-Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+Точные команды в кадре:
 
 ```sh
-kubectl -n demo get problem impossible-134038 -o jsonpath='{.spec}' | jq -c .
-kubectl -n demo get problem impossible-134038 -o json | jq '{phase: .status.phase, claimedBy: .status.claimedBy, reasonCodes: .status.reasonCodes}'
-kubectl -n demo get problem impossible-134038 -o jsonpath='{range .status.reasons[*]}{@}{"\n"}{end}' | cut -c1-98 | head -8
-kubectl -n demo get receipts -o custom-columns=RECEIPT:.metadata.name,PROBLEM:.spec.problem | grep -c impossible-134038
+kubectl --context=kuberoot -n demo get problem impossible-154905 -o jsonpath='{.spec}' | jq -M -c .
+kubectl --context=kuberoot -n demo get problem impossible-154905 -o json | jq -M \
+  '{phase: .status.phase,
+ claimedBy: (.status.claimedBy // "none"), reasonCodes: .status.reasonCodes}'
+kubectl --context=kuberoot -n demo get problem impossible-154905 -o \
+  jsonpath='{range .status.reasons[*]}{@}{"\n"}{end}' | head -4 | fold -s -w 98
+kubectl --context=kuberoot -n demo get receipts -o custom-columns=RECEIPT:.metadata.name,PROBLEM:.spec.problem | \
+  grep -c impossible-154905
 ```
 
 ## ov-mcp — MCP, пробный план и идемпотентность
