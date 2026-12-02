@@ -1,5 +1,17 @@
 #!/usr/bin/env bash
 set -uo pipefail; cd "$(dirname "$0")/../../.."; . hack/demos/live/net.sh
+if [ "${1:-}" = prep ]; then
+  # Keep the synthetic admission-test message available for the delete
+  # checks instead of letting the recipient consume it between commands.
+  kubectl -n physis-system scale deploy agent-cpu-de --replicas=0
+  kubectl -n physis-system wait --for=delete pod -l substrate=cpu-de --timeout=120s
+  exit 0
+fi
+if [ "${1:-}" = done ]; then
+  kubectl -n physis-system scale deploy agent-cpu-de --replicas=1
+  kubectl -n physis-system rollout status deploy/agent-cpu-de --timeout=300s
+  exit 0
+fi
 DE=$(ident cpu-de); FR=$(ident cpu-fr); PL=$(ident cpu-pl)
 as() { local sa=$1; shift; kubectl --as=system:serviceaccount:physis-system:$sa "$@"; }
 msg() { # NAME FROM TO TO-LABEL
