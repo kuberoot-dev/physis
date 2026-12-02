@@ -9,6 +9,7 @@ if [ "${1:-}" = prep ]; then
   ready svid-a svid-b; exit 0
 fi
 A=$(ident svid-a); B=$(ident svid-b); BIP=$(kubectl -n $NS get pod svid-b -o jsonpath='{.status.podIP}')
+SOCKET_UID=$(kubectl -n "$NS" exec svid-a -c agent -- stat -c %u /state/workload.sock)
 probe() { # NAME UID args...
   local p=$1-$RUN uid=$2; shift 2
   local args=""; for a in "$@"; do args="$args, \"$a\""; done
@@ -33,11 +34,12 @@ say "physis-ca — удостоверяющий центр домена дове
 show "kubectl -n physis-system get cm physis-trust-bundle -o jsonpath='trust domain {.data.trust-domain}, issuer {.data.issuer-identity}{\"\\n\"}' | cut -c1-98"
 show "kubectl -n physis-system logs deploy/physis-ca | grep -E '${A#physis:}' | cut -c21-118 | tail -2"
 say "Обычный клиент go-spiffe на узле агента svid-a читает сертификат из его сокета Workload API."
-probe svid-probe-1 65532 -socket /state/workload.sock
+show "kubectl -n physis-system exec svid-a -c agent -- stat -c 'socket owner=%u mode=%a' /state/workload.sock"
+probe svid-probe-1 "$SOCKET_UID" -socket /state/workload.sock
 show "kubectl -n physis-system logs svid-probe-1-$RUN | grep -o -E '^svid [^ ]+|notAfter [^ ]+' | cut -c1-98"
 say "С этим сертификатом клиент сетки забирает объект у svid-b через его слушатель SPIFFE."
-probe svid-probe-3 65532 -socket /state/workload.sock -connect $BIP:7444 -server-id spiffe://physis.local/substrate/${B#physis:} -object dataset.bin
+probe svid-probe-3 "$SOCKET_UID" -socket /state/workload.sock -connect $BIP:7444 -server-id spiffe://physis.local/substrate/${B#physis:} -object dataset.bin
 show "kubectl -n physis-system logs svid-probe-3-$RUN | grep -E '200 OK|sha256' | cut -c1-98"
 say "Если клиент ждёт собеседника с другим именем, он отвергает svid-b."
-probe svid-probe-4 65532 -socket /state/workload.sock -connect $BIP:7444 -server-id spiffe://physis.local/substrate/${A#physis:} -object dataset.bin
+probe svid-probe-4 "$SOCKET_UID" -socket /state/workload.sock -connect $BIP:7444 -server-id spiffe://physis.local/substrate/${A#physis:} -object dataset.bin
 show "kubectl -n physis-system logs svid-probe-4-$RUN | grep -o 'unexpected ID.*' | cut -c1-98"
