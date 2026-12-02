@@ -28,8 +28,10 @@ show "nodeapi 50042 get --raw /apis/node.kuberoot.dev/v1alpha1/nodeservices/phys
 show "kubectl -n $NSD get pods -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName,IP:.status.podIP"
 WP=$(kubectl -n $NSD get pods -l app=web -o jsonpath='{.items[0].metadata.name}')
 WEB=$(kubectl -n $NSD get pod $WP -o jsonpath='{.status.podIP}')
+WEBCLUSTER=$(kubectl -n $NSD get service web -o jsonpath='{.spec.clusterIP}')
 say "Клиент из ЕС на другом узле обращается к веб-поду напрямую, через ClusterIP и по имени DNS."
 show "kubectl -n $NSD exec client-eu -- wget -T3 -qO- http://$WEB:8080/who"
+show "kubectl -n $NSD exec client-eu -- wget -T3 -qO- http://$WEBCLUSTER/who"
 show "kubectl -n $NSD exec client-eu -- wget -T3 -qO- http://web.$NSD.svc.cluster.local/who"
 WEBID=$(kubectl -n $NSD get svc web-id -o jsonpath='{.spec.clusterIP}')
 say "Сервис web-id указывает не на поды, а на идентичность. Переносим её на другой узел: старый под удалён, новый запущен с тем же ключом."
