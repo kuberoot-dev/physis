@@ -175,25 +175,28 @@ kc scale deploy sched-global --replicas=0
 kubectl -n hier-135734 get problems -o custom-columns=PROBLEM:.metadata.name,PLANNED_BY:.status.plannedBy,ZONE:.status.plan.zone,SUBSTRATE:.status.claimedBy,PHASE:.status.phase | grep -E 'PROBLEM|de-'
 ```
 
-## net-identity — адрес, передача между узлами и отказ UK
+## net-identity — пересъёмка
 
 - Файлы: [net-identity.gif](net-identity.gif), [net-identity.png](net-identity.png).
-- Дата: 2026-12-02T14:01:41+00:00. Стенд: kuberoot edge p1–p3, образ `live-20261202-ca`.
-- Полностью живой сюжет: публичный ключ и physis-адрес, опубликованный HTTPS endpoint, новая передача между разными узлами, отказ британской идентичности. Предупреждения PodSecurity сохранены; политика enforce стенда разрешает эти тестовые поды.
-- GIF: 36.32 с, 852185 байт. PNG — финальный кадр.
-- Для цитирования: «id-a-fr на kuberoot-f01457 забрал 3145728 байт у id-b-de на kuberoot-ce9e4f с проверкой SHA-256. id-c-gb получил отказ: jurisdiction UK, the data allows [EU].».
-- Сценарий: `LIVE_BIN=/work/live-built/usr/local/bin hack/demos/live/rec.sh net-identity 1.3`.
-  Полный код, включая подготовительные команды: [сценарий](../../../hack/demos/live/net-identity.sh).
+- Дата: 2026-12-02T15:51:22+00:00. Живая запись внутри builder tenant-physis, edge p1–p3, образ `retake-20261202`.
+- Живая передача 3145728 байт между разными узлами по HTTPS. Держатель B (DE/EU) отказал агенту C (GB/UK): identity: refused by policy, the data allows [EU]. Зоны и юрисдикции — свойства модели; физически VM в Helsinki.
+- PNG проверен визуально: кириллица читается, команды раскрыты, предупреждений нет.
+- Терминал 120×36, DejaVu Sans Mono 16 px, monokai. GIF 273009 байт.
+- Сценарий: [код](../../../hack/demos/live/net-identity.sh).
 
-Точные команды в кадре (`kubectl` добавляет `--context=kuberoot`):
+Точные команды в кадре:
 
 ```sh
-kubectl get substrate id-b-de -o custom-columns=NAME:.metadata.name,ZONE:.spec.zone,JURISDICTION:.spec.jurisdiction,KEY:.status.publicKey
-physis-identity-addr $(kubectl get substrate id-b-de -o jsonpath='{.status.publicKey}')
-kubectl get substrate id-b-de -o json | jq -c '.status.endpoints[]'
-kubectl -n physis-system get pods id-b-de id-a-fr-fetch id-c-gb -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName,IP:.status.podIP
-kubectl -n physis-system logs id-a-fr-fetch -c agent | grep -E 'fetched|fetch:' | cut -c21-118
-kubectl -n physis-system logs id-c-gb-fetch -c agent | grep -E 'refused|fetch' | cut -c21-160 | fold -w 98
+kubectl --context=kuberoot get substrate id-b-de -o \
+  custom-columns=NAME:.metadata.name,ZONE:.spec.zone,JURISDICTION:.spec.jurisdiction,KEY:.status.publicKey
+physis-identity-addr $(kubectl --context=kuberoot get substrate id-b-de -o jsonpath='{.status.publicKey}')
+kubectl --context=kuberoot get substrate id-b-de -o json | jq -M -c '.status.endpoints[]'
+kubectl --context=kuberoot -n physis-system get pods id-b-de id-a-fr-fetch id-c-gb -o \
+  custom-columns=POD:.metadata.name,NODE:.spec.nodeName,IP:.status.podIP
+kubectl --context=kuberoot -n physis-system logs id-a-fr-fetch -c agent | grep -E 'fetched|fetch:' | sed \
+  's/^....................//' | fold -s -w 98
+kubectl --context=kuberoot -n physis-system logs id-c-gb-fetch -c agent | grep -E 'refused|fetch' | sed \
+  's/^....................//' | fold -s -w 98
 ```
 
 ## net-relay — запечатанный ящик и возвращение получателя
