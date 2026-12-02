@@ -134,6 +134,16 @@ func (s *scheduler) refreshGrid() error {
 	return nil
 }
 
+// later returns the current time, or t if the clock reads earlier. Each
+// problem is planned at the time it is planned, not at the start of the pass:
+// calls to the API server for earlier problems can take a long time.
+func later(t time.Time) time.Time {
+	if n := time.Now().UTC(); n.After(t) {
+		return n
+	}
+	return t
+}
+
 func alive(sub *kube.Substrate, now time.Time) bool {
 	return now.Sub(sub.Status.Heartbeat) < *staleAfter
 }
@@ -172,7 +182,6 @@ func (s *scheduler) mandateFor(ctx context.Context, p *kube.Problem) (*mandate.M
 }
 
 func (s *scheduler) reconcile(ctx context.Context) error {
-	now := time.Now().UTC()
 	subs, err := s.c.ListSubstrates(ctx)
 	if err != nil {
 		return err
@@ -181,6 +190,9 @@ func (s *scheduler) reconcile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Take the time after the lists: they block while the API server is
+	// unreachable, and a time read before them would plan work in the past.
+	now := time.Now().UTC()
 	byName := map[string]*kube.Substrate{}
 	for _, sub := range subs {
 		byName[sub.Meta.Name] = sub
@@ -229,7 +241,7 @@ func (s *scheduler) reconcile(ctx context.Context) error {
 		switch p.Status.Phase {
 		case "", v1.PhasePending:
 			if s.mine(ctx, p) && s.admit(ctx, p, probs, now) {
-				s.plan(ctx, p, subs, live, g, now, spent[p.Meta.Namespace])
+				s.plan(ctx, p, subs, live, g, later(now), spent[p.Meta.Namespace])
 			}
 		case v1.PhaseZonePlanned:
 			if !s.mine(ctx, p) {
@@ -241,7 +253,7 @@ func (s *scheduler) reconcile(ctx context.Context) error {
 				s.update(ctx, p)
 				continue
 			}
-			s.plan(ctx, p, subs, live, g, now, spent[p.Meta.Namespace])
+			s.plan(ctx, p, subs, live, g, later(now), spent[p.Meta.Namespace])
 		case v1.PhaseAwaitingApproval:
 			if p.Meta.Annotations[v1.AnnotationApproved] == "true" {
 				p.Status.Phase = v1.PhasePlanned
