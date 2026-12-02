@@ -34,7 +34,7 @@ say "Задача требует перевезти $MIB МиБ из Польш�
 show "kubectl -n net-move get problem win-$RUN -o jsonpath='{.status.plan.move.note}{\"\\n\"}' | fold -w 98"
 wait_phase net-move win-$RUN 'Succeeded|Failed|Rejected' 600 >/dev/null
 say "Агент получателя закрывает передачу вместе с окном и продолжает в следующем."
-show "kubectl -n physis-system logs deploy/agent-cpu-fr -c agent | grep -E 'win-$RUN' | grep -E 'window|moved' | cut -c21-160 | fold -w 98 | head -8"
+show "kubectl -n physis-system logs deploy/agent-cpu-fr -c agent --since-time=$W2 | grep -E 'win-$RUN.*moved|move:.*window' | cut -c21-160 | fold -w 98 | head -8"
 show "kubectl -n net-move get problem win-$RUN -o custom-columns=PHASE:.status.phase,SUBSTRATE:.status.claimedBy,MOVED:.status.result.moveBytes,SECONDS:.status.result.moveSeconds"
 say "Авария: связь закрыта до особого распоряжения. Задача с перевозкой по ней получает отказ NoContact."
 show "kubectl patch link $WL --type merge -p '{\"spec\":{\"windows\":null,\"disrupted\":{\"since\":\"$(at -10)\",\"reason\":\"stand: fibre cut\"}}}'"
