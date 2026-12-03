@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -278,11 +279,18 @@ func tc01(t *T) error {
 }
 
 func tc02(t *T) error {
+	nodeCount := 0
 	nodes, err := t.c.D.Resource(nodesGVR).List(t.ctx, metav1.ListOptions{})
-	if err != nil {
+	switch {
+	case apierrors.IsNotFound(err):
+		// A generic control plane (KEP-4080) serves no Node resource at all.
+		t.note("the API serves no Node resource")
+	case err != nil:
 		return err
+	default:
+		nodeCount = len(nodes.Items)
+		t.note("Node objects in the cluster: %d", nodeCount)
 	}
-	t.note("Node objects in the cluster: %d", len(nodes.Items))
 	crs, err := t.c.D.Resource(crGVR).List(t.ctx, metav1.ListOptions{})
 	if err != nil {
 		return err
@@ -310,7 +318,7 @@ func tc02(t *T) error {
 	if p.Status.Phase != v1.PhaseSucceeded {
 		return fmt.Errorf("problem ended %s: %s", p.Status.Phase, p.Status.Message)
 	}
-	t.note("problem completed on %s (%s) with %d Node objects present", p.Status.ClaimedBy, p.Status.Plan.Physics, len(nodes.Items))
+	t.note("problem completed on %s (%s) with %d Node objects present", p.Status.ClaimedBy, p.Status.Plan.Physics, nodeCount)
 	return nil
 }
 

@@ -1,0 +1,68 @@
+name: generic-plane
+# physis's control plane, as hack/run-local.sh runs it, on kube-apiserver and
+# on the generic control plane of KEP-4080 (kuberoot-apiserver, built from
+# kuberoot-dev/kuberoot): the conformance suite on each, and the API server
+# measured at rest and after the suite (hack/generic-plane-bench.sh,
+# docs/generic-control-plane.md).
+on:
+  workflow_dispatch:
+    inputs:
+      kuberoot_ref:
+        description: kuberoot-dev/kuberoot ref kuberoot-apiserver is built from
+        default: main
+  pull_request:
+    paths:
+      - hack/stand/**
+      - hack/run-local.sh
+      - hack/generic-plane-bench.sh
+      - cmd/physis-conformance/**
+      - deploy/kuberoot-distro/**
+      - .github/workflows/generic-plane.yml
+permissions:
+  contents: read
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: kuberoot-dev/kuberoot
+          ref: ${{ inputs.kuberoot_ref || 'main' }}
+          path: kuberoot
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: kuberoot-apiserver
+        run: |
+          sudo mkdir -p /mnt/work && sudo chown "$USER" /mnt/work
+          WORK=/mnt/work KUBEROOT_OUT=/mnt/work/out kuberoot/scripts/build-generic-apiserver.sh amd64
+      - name: envtest, kube-apiserver of the same release, etcdctl, data
+        run: |
+          . <(grep -E '^(K8S|ETCD)_VERSION=' kuberoot/build/components.env)
+          go run sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.25 use 1.37.0 --bin-dir .stand/envtest
+          assets=$(ls -d .stand/envtest/k8s/*)
+          chmod -R u+w "$assets"
+          # The same release as kuberoot-apiserver, so only the plane differs.
+          curl -fsSL -o "$assets/kube-apiserver" https://dl.k8s.io/release/$K8S_VERSION/bin/linux/amd64/kube-apiserver
+          chmod +x "$assets/kube-apiserver"
+          curl -fsSL https://github.com/etcd-io/etcd/releases/download/$ETCD_VERSION/etcd-$ETCD_VERSION-linux-amd64.tar.gz \
+            | sudo tar -xz -C /usr/local/bin --strip-components 1 etcd-$ETCD_VERSION-linux-amd64/etcdctl
+          sed 's|/data|data|g' deploy/fetch-data.sh | sed 's/wget -q -O/curl -fsSL -o/' | sh
+      - name: before (kube-apiserver)
+        run: hack/generic-plane-bench.sh results/generic-plane/before
+      - name: after (kuberoot-apiserver)
+        run: PHYSIS_APISERVER=/mnt/work/out/amd64/kuberoot-apiserver hack/generic-plane-bench.sh results/generic-plane/after
+      - if: always()
+        run: |
+          for w in before after; do echo "### $w"; echo '```'; cat results/generic-plane/$w/metrics.json 2>/dev/null; echo '```'; done >>"$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-plane
+          retention-days: 30
+          path: |
+            results/generic-plane/
+            out/stand/logs/
