@@ -104,3 +104,40 @@ substrate slow enough to be cut off between claim and report. The keys that
 disappear from the store are the objects `kube-apiserver` creates at start for
 the APIs the generic plane does not serve, such as the `kubernetes` Service
 and the default priority classes.
+
+## The physis distribution on a machine
+
+`hack/e2e/kuberoot-distro.sh` and `.github/workflows/kuberoot-distro.yml`
+build the physis distribution of kuberoot with kuberoot's builder, install
+it on a QEMU/KVM machine with four vCPUs and 6 GiB of memory and boot it from
+its disk. The node runs kine, `kuberoot-apiserver`, the controller manager,
+the physis scheduler and the 20 agents of the profile as node services, with
+no kubelet and no container runtime. The script checks that the API answers
+404 for Nodes and that the node API is Available through the cluster API,
+waits until every agent has registered its substrate, and then runs the
+conformance suite from the runner against the node's cluster API.
+
+In run 47251912956, built from kuberoot after kuberoot-dev/kuberoot#129,
+all 17 tests passed, with no Core failures, in 133 seconds. TC-14, which the
+stand skips, ran here because the profile's fleet has a substrate slow
+enough to be cut off between claim and report. The first run, 47239866612,
+built before that change, also passed all 17.
+
+| | at rest | after the suite |
+|---|---:|---:|
+| resources served | 50 | 50 |
+| API server memory | 239.9 MB | 265.6 MB |
+| goroutines | 1514 | 1503 |
+
+Since kuberoot-dev/kuberoot#129 a distribution that starts no kubelet and no
+container runtime gets no container stack in its root filesystem, and the
+physis distribution is one of them: its `rootfs.squashfs` went from
+325.3 MB, with the kubelet, kube-proxy, kube-scheduler, containerd, runc and
+the CNI plugins, to 242.3 MB without them.
+
+The node serves 13 resources more than the stand: the node API
+(`node.kuberoot.dev`, 11 resources) and the two intents CRDs of kuberoot are
+registered there as well. The memory is the API server's cgroup as the node
+API reports it, which counts the page cache of its files and is therefore
+higher than the resident memory measured on the stand.
+

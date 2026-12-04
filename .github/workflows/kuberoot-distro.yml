@@ -1,0 +1,107 @@
+name: kuberoot-distro
+# The physis distribution of kuberoot (deploy/kuberoot-distro), which runs
+# physis on the generic control plane of KEP-4080 with no kubelet and no
+# containers: built with kuberoot's builder, installed and booted on a
+# QEMU/KVM machine, and judged by the conformance suite
+# (hack/e2e/kuberoot-distro.sh, docs/generic-control-plane.md).
+on:
+  workflow_dispatch:
+    inputs:
+      kuberoot_ref:
+        description: kuberoot-dev/kuberoot ref the image is built from
+        default: main
+  pull_request:
+    paths:
+      - deploy/kuberoot-distro/**
+      - hack/e2e/kuberoot-distro.sh
+      - cmd/physis-agent/**
+      - cmd/physis-scheduler/**
+      - cmd/physis-conformance/**
+      - .github/workflows/kuberoot-distro.yml
+permissions:
+  contents: read
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: kuberoot-dev/kuberoot
+          ref: ${{ inputs.kuberoot_ref || 'main' }}
+          path: kuberoot
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: work directory
+        run: sudo mkdir -p /mnt/work/out/amd64 /mnt/work/keys && sudo chown -R "$USER" /mnt/work && df -h / /mnt
+      - name: kernel from the cache
+        id: kernel
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /mnt/work/out/amd64/vmlinuz.efi
+            /mnt/work/out/amd64/kernel.config
+            /mnt/work/out/amd64/kernel.flavour
+            /mnt/work/out/amd64/modules
+          key: kernel-amd64-${{ hashFiles('kuberoot/kernel/**', 'kuberoot/scripts/build-kernel.sh', 'kuberoot/scripts/build-drbd.sh', 'kuberoot/scripts/kernel-flavour.sh') }}
+      - name: physis, staged into the image
+        run: |
+          sed 's|/data|data|g' deploy/fetch-data.sh | sed 's/wget -q -O/curl -fsSL -o/' | sh
+          stage=/mnt/work/out/amd64/physis/root
+          mkdir -p $stage/usr/bin $stage/usr/share/physis/data
+          for c in physis-scheduler physis-agent; do
+            GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o $stage/usr/bin/$c ./cmd/$c
+          done
+          cp -r data/gset data/digits $stage/usr/share/physis/data/
+          cp results/best-found.json $stage/usr/share/physis/data/
+          cp results/learn.json $stage/usr/share/physis/learn.json
+          mkdir -p kuberoot/distros/physis
+          cp -r deploy/kuberoot-distro/. kuberoot/distros/physis/
+      - name: image
+        env:
+          KUBEROOT_DISTRO: physis
+        run: |
+          kuberoot/hack/e2e/build-image.sh kuberoot /mnt/work "0.1.0-physis.$(git rev-parse --short=7 HEAD)"
+          sudo chown -R "$USER" /mnt/work/out
+          ls -l /mnt/work/out/amd64
+          sudo apt-get install -y -qq squashfs-tools >/dev/null
+          unsquashfs -lls /mnt/work/out/amd64/rootfs.squashfs | grep -E 'usr/bin/(kube|kuberoot-apiserver|containerd|runc|physis)' || true
+      - if: steps.kernel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /mnt/work/out/amd64/vmlinuz.efi
+            /mnt/work/out/amd64/kernel.config
+            /mnt/work/out/amd64/kernel.flavour
+            /mnt/work/out/amd64/modules
+          key: kernel-amd64-${{ hashFiles('kuberoot/kernel/**', 'kuberoot/scripts/build-kernel.sh', 'kuberoot/scripts/build-drbd.sh', 'kuberoot/scripts/kernel-flavour.sh') }}
+      - name: tools
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y qemu-system-x86 qemu-utils ovmf bc >/dev/null
+          sudo kuberoot/hack/e2e/bridge.sh "$USER"
+          sudo mkdir -p /mnt/stand /mnt/tmp && sudo chown "$USER" /mnt/stand /mnt/tmp
+      - name: install, boot and conformance
+        env:
+          TMPDIR: /mnt/tmp
+        run: hack/e2e/kuberoot-distro.sh /mnt/work/out/amd64 /mnt/stand kuberoot
+      - if: always()
+        run: cat /mnt/stand/summary.log >>"$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kuberoot-distro
+          retention-days: 30
+          path: |
+            /mnt/stand/summary.log
+            /mnt/stand/metrics.json
+            /mnt/stand/conformance.json
+            /mnt/stand/conformance.log
+            /mnt/stand/api-resources-*.txt
+            /mnt/stand/diagnose.log
+            /mnt/stand/n1/console.log
