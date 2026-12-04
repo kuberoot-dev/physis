@@ -2,7 +2,9 @@
 // etcd and a kube-apiserver from the envtest binaries -- installs the physis
 // CRDs and writes a kubeconfig. physis runs against it as plain processes:
 // the point of this stand is that the system needs no Node object, no kubelet
-// and no container runtime to schedule and run work.
+// and no container runtime to schedule and run work. With -apiserver the API
+// server is the generic control plane of KEP-4080, which has no Node, Pod or
+// Service resources at all (docs/generic-control-plane.md).
 package main
 
 import (
@@ -12,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 )
@@ -19,12 +22,22 @@ import (
 func main() {
 	assets := flag.String("assets", "", "directory with etcd and kube-apiserver")
 	kubeconfig := flag.String("out", "out/stand/kubeconfig", "where to write the kubeconfig")
+	generic := flag.String("apiserver", "", "run this generic control plane (KEP-4080; kuberoot-apiserver of kuberoot-dev/kuberoot) instead of the envtest kube-apiserver")
 	flag.Parse()
 	env := &envtest.Environment{BinaryAssetsDirectory: *assets, CRDDirectoryPaths: []string{"deploy/crds.yaml"}, ErrorIfCRDPathMissing: true}
+	if *generic != "" {
+		// The generic control plane serves no Services and runs no pods:
+		// it has neither a service IP range nor privileged containers.
+		api := env.ControlPlane.GetAPIServer()
+		api.Path = *generic
+		api.Configure().Disable("service-cluster-ip-range").Disable("allow-privileged")
+	}
+	start := time.Now()
 	cfg, err := env.Start()
 	if err != nil {
 		log.Fatal(err)
 	}
+	log.Printf("store, API server and CRDs ready in %.2fs", time.Since(start).Seconds())
 	user, err := env.ControlPlane.AddUser(envtest.User{Name: "physis-admin", Groups: []string{"system:masters"}}, cfg)
 	if err != nil {
 		log.Fatal(err)

@@ -2,6 +2,9 @@
 # Runs physis on a control plane with no nodes: etcd + kube-apiserver from the
 # envtest binaries, the scheduler and one agent per substrate of
 # hack/fleet.tsv, all as local processes. Logs and state go to out/stand.
+# PHYSIS_APISERVER names a generic control plane binary (KEP-4080,
+# kuberoot-apiserver) to run in kube-apiserver's place
+# (docs/generic-control-plane.md).
 #
 #   hack/run-local.sh up      start everything (returns when all agents report)
 #   hack/run-local.sh down    stop everything
@@ -16,7 +19,7 @@ case "${1:-}" in
     for c in physis-scheduler physis-agent physis-conformance; do go build -o $OUT/bin/$c ./cmd/$c; done
     go build -o $OUT/bin/stand ./hack/stand
     rm -f $KC
-    nohup $OUT/bin/stand -assets "$ASSETS" -out $KC > $OUT/logs/stand.log 2>&1 &
+    nohup $OUT/bin/stand -assets "$ASSETS" -out $KC ${PHYSIS_APISERVER:+-apiserver "$PHYSIS_APISERVER"} > $OUT/logs/stand.log 2>&1 &
     echo $! > $OUT/stand.pid
     for i in $(seq 60); do [ -s $KC ] && break; sleep 1; done
     kubectl --kubeconfig $KC apply -f deploy/rbac.yaml -f deploy/links.yaml >/dev/null
