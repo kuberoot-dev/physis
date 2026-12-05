@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	v1 "github.com/kuberoot-dev/physis/api/v1alpha1"
@@ -66,6 +67,11 @@ type Client struct {
 	// StreamTTL is how long a stream asked through the mailbox may take
 	// before it is asked again from the last chunk kept (default 1 h).
 	StreamTTL time.Duration
+
+	// defaultsOnce fills the zero fields above once: the anchors measure
+	// many substrates in parallel through one Client, and filling them on
+	// every call raced.
+	defaultsOnce sync.Once
 }
 
 // Fetched is the result of a fetch and how it went.
@@ -105,7 +111,9 @@ type permanent struct{ error }
 
 func (p permanent) Unwrap() error { return p.error }
 
-func (c *Client) defaults() {
+func (c *Client) defaults() { c.defaultsOnce.Do(c.fillDefaults) }
+
+func (c *Client) fillDefaults() {
 	if c.ChunkSize <= 0 {
 		c.ChunkSize = 1 << 20
 	}
