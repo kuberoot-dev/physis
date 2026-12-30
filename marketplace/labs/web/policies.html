@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What to save · physis labs</title>
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="policies.js"></script>
+</head>
+<body>
+<nav aria-label="Site"><a href="./">All labs</a><a href="../handbook/">Handbook</a></nav>
+<main>
+<h1>What to save</h1>
+<p>In physis you state an outcome, and the scheduler finds a way to reach it. The Problem below asks for a cut of a graph of 800 vertices, at least 95&nbsp;% as good as the best one known, within a day. Its policy says what the plan should save.</p>
+<p><strong>Goal:</strong> find out what each of the four policies saves on a real CPU, and what that costs elsewhere.</p>
+<ol>
+<li>Plan the Problem as it is.</li>
+<li>Change <code>policy</code> to <code>min-carbon</code>, <code>min-cost</code> and <code>fastest</code>, and plan each.</li>
+<li>Compare the rows and answer the questions.</li>
+</ol>
+<p>It is 17:00 UTC on 15 June. The carbon intensity and the prices of the four zones are invented.</p>
+<label for="problem">problem.yaml</label>
+<textarea id="problem" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+<div class="row"><button type="button" id="run" data-wait disabled>Plan</button><button type="button" id="reset" data-wait disabled>Start over</button></div>
+<div id="plan" aria-live="polite"></div>
+<h2>Your plans</h2>
+<div id="plans" aria-live="polite"><p class="dim">No plans yet.</p></div>
+<label for="clean">Which zone runs it with the least emissions?</label>
+<select id="clean" data-wait disabled><option value="">Choose</option><option>DE</option><option>FR</option><option>GB</option><option>PL</option></select>
+<label for="cheap">Which zone runs it for the least money?</label>
+<select id="cheap" data-wait disabled><option value="">Choose</option><option>DE</option><option>FR</option><option>GB</option><option>PL</option></select>
+<label for="energy">How much energy does <code>min-energy</code> save here, compared with the other three?</label>
+<select id="energy" data-wait disabled><option value="">Choose</option><option value="none">None: the CPU is the same everywhere</option><option value="half">About a half</option><option value="most">Nine tenths</option></select>
+<h2>Check</h2>
+<button type="button" id="check" class="main" data-wait disabled>Check my work</button>
+<p id="verdict" role="status">Loading the lab…</p>
+<p><a href="noon.html">Next: Wait for noon</a></p>
+</main>
+</body>
+</html>

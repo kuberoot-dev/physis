@@ -394,7 +394,7 @@ down() {
 	tenant_config
 	local app
 	for app in "${APPS[@]}" physis-workbench; do
-		helm_tenant uninstall "$app-demo" --ignore-not-found --wait
+		helm_tenant uninstall "$app-demo" --ignore-not-found --wait --timeout 12m
 	done
 	tenant delete externalartifact,pod,service -l "$MARK"
 }

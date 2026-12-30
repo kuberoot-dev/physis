@@ -1,0 +1,208 @@
+name: publish
+# Publishes what people install (INSTALL.md): two images, the catalog for
+# Cozystack, the charts for any Kubernetes, and the command line programs. The
+# images, the catalog and the charts are signed with cosign without a stored key.
+#
+#   gh workflow run publish.yml --ref main -f tag=v0.1.0
+#
+# A release runs from main, not from its tag: the ref is a part of the identity
+# in the signature, and marketplace/index/physis.yaml names one identity for
+# all releases. The tree comes from the tag, which has to exist.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (it has to exist), or dev for a test build
+        required: false
+        default: dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  OWNER: ghcr.io/kuberoot-dev
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.pick.outputs.ref }}
+      tag: ${{ steps.pick.outputs.tag }}
+      identity: ${{ steps.pick.outputs.identity }}
+    steps:
+      - id: pick
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          ref=$GITHUB_SHA
+          if [ "$TAG" != dev ]; then
+            [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a release tag: $TAG"; exit 1; }
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "a release runs from main, not from $GITHUB_REF"; exit 1; }
+            git ls-remote --exit-code --tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$TAG" >/dev/null ||
+              { echo "there is no tag $TAG"; exit 1; }
+            ref=refs/tags/$TAG
+          fi
+          {
+            echo "ref=$ref"
+            echo "tag=$TAG"
+            echo "identity=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/publish.yml@$GITHUB_REF"
+          } >>"$GITHUB_OUTPUT"
+
+  images:
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # the identity that cosign signs with
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: plane
+            holds: usr/local/bin/kuberoot-apiserver usr/local/bin/physis-fleet usr/share/physis/learn.json usr/share/physis/manifests/own-plane.yaml
+          - name: site
+            holds: usr/share/nginx/html/labs/lab.wasm.gz usr/share/nginx/html/handbook/install.html
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.source.outputs.ref }}
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: sigstore/cosign-installer@v3
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: marketplace/images/${{ matrix.name }}/Containerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.OWNER }}/physis-${{ matrix.name }}:${{ needs.source.outputs.tag }}
+          provenance: true
+          sbom: true
+      - name: Sign and verify
+        env:
+          REF: ${{ env.OWNER }}/physis-${{ matrix.name }}@${{ steps.build.outputs.digest }}
+          IDENTITY: ${{ needs.source.outputs.identity }}
+        run: |
+          set -euo pipefail
+          cosign sign --yes "$REF"
+          cosign verify --certificate-identity "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "$REF" >/dev/null
+      - name: The image holds what the chart runs
+        env:
+          REF: ${{ env.OWNER }}/physis-${{ matrix.name }}@${{ steps.build.outputs.digest }}
+          HOLDS: ${{ matrix.holds }}
+        run: |
+          set -euo pipefail
+          for platform in linux/amd64 linux/arm64; do
+            id=$(docker create --platform "$platform" "$REF" none)
+            docker export "$id" | tar -t >files
+            docker rm "$id" >/dev/null
+            for file in $HOLDS; do
+              grep -qx "$file" files || { echo "$platform has no $file"; exit 1; }
+            done
+          done
+      - name: Hand over the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "physis-${{ matrix.name }} $DIGEST" >digest-${{ matrix.name }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.name }}
+          path: digest-${{ matrix.name }}
+
+  catalog:
+    needs: [source, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      TAG: ${{ needs.source.outputs.tag }}
+      IDENTITY: ${{ needs.source.outputs.identity }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.source.outputs.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+      - uses: azure/setup-helm@v4
+      - uses: fluxcd/flux2/action@v2.10.2
+      - run: |
+          marketplace/tools/cozypkg.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: sigstore/cosign-installer@v3
+      - run: make -C marketplace check
+      - name: Stage with the digests of the images
+        run: |
+          set -euo pipefail
+          cat "$RUNNER_TEMP"/digests/digest-* >"$RUNNER_TEMP/digests.txt"
+          marketplace/tools/stage.sh "$RUNNER_TEMP/catalog" "$TAG" "$RUNNER_TEMP/digests.txt"
+          cozypkg validate "$RUNNER_TEMP/catalog/physis"
+      - name: Publish the catalog and sign it
+        run: |
+          set -euo pipefail
+          ref=$OWNER/physis/catalog:$TAG
+          cozypkg push "oci://$ref" --path "$RUNNER_TEMP/catalog/physis" \
+            --source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --revision "$TAG@sha1:$(git rev-parse HEAD)"
+          cosign sign --yes "$ref"
+          cosign verify --certificate-identity "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref" >/dev/null
+          echo "\`$ref\` is published and its signature is verified" >>"$GITHUB_STEP_SUMMARY"
+      - name: Publish the charts and sign them
+        run: |
+          set -euo pipefail
+          version=${TAG#v}
+          [ "$TAG" != dev ] || version=0.0.0-dev
+          for chart in physis physis-handbook physis-lab; do
+            helm package "$RUNNER_TEMP/catalog/physis/packages/apps/$chart" --version "$version" --destination "$RUNNER_TEMP/charts"
+            helm push "$RUNNER_TEMP/charts/$chart-$version.tgz" "oci://$OWNER/physis/charts"
+            cosign sign --yes "$OWNER/physis/charts/$chart:$version"
+          done
+
+  programs:
+    needs: source
+    if: needs.source.outputs.tag != 'dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the release and its files
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.source.outputs.ref }}
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+      - run: marketplace/tools/programs.sh dist
+      - env:
+          TAG: ${{ needs.source.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null ||
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --title "physis $TAG" --generate-notes
+          gh release upload "$TAG" dist/* -R "$GITHUB_REPOSITORY" --clobber

@@ -4,7 +4,8 @@
 cozypkg validates the structure of the repository and the chart references of
 the application definitions. This script checks what cozypkg does not look at:
 the references inside the HelmReleases that our applications render, the schemas
-next to the default values, and the promises about access that the README makes.
+next to the default values, the copies of names that the Go code owns, and the
+versions that INSTALL.md tells people to install.
 
 A check of a rule comes with a mutation: the rule is broken in a copy, and the
 check has to notice.
@@ -14,6 +15,7 @@ check has to notice.
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -27,9 +29,8 @@ PACKAGES = pathlib.Path("repos/physis/packages")
 COZYPKG = os.environ.get("COZYPKG") or shutil.which("cozypkg")
 FIELDS = {"name", "ociRef", "version", "description", "homepage", "maintainer", "tags", "signing"}
 APPS = ["physis", "physis-handbook", "physis-lab", "physis-workbench"]
-NEEDS_CLUSTER = {"physis", "physis-workbench"}
 SHARD = "sharding.fluxcd.io/key"
-HOST = "tatar.example.org"
+HOST = "physis.example.org"
 failures: list[str] = []
 
 
@@ -65,10 +66,6 @@ def artifacts(tree: pathlib.Path) -> set[str]:
     return {f"{prefix}-{v['name']}-{c['name']}" for v in source["spec"]["variants"] for c in v["components"]}
 
 
-def required(app: str) -> list[str]:
-    return ["cluster=demo"] if app in NEEDS_CLUSTER else []
-
-
 def mutate(name: str, old: str, new: str, broken: Callable[[pathlib.Path], bool], text: str) -> None:
     """Replaces old by new in a copy of the packages; broken has to say yes."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -88,7 +85,7 @@ def check_index() -> None:
     entry = yaml.safe_load((ROOT / "index/physis.yaml").read_text(encoding="utf-8"))
     report(set(entry) == FIELDS, "has the eight fields of the index")
     report(entry["signing"]["identity"].endswith("/publish.yml@refs/heads/main"), "names the identity that publish.yml signs with")
-    r = run(COZYPKG, "search", "--index", "index", "tatar")
+    r = run(COZYPKG, "search", "--index", "index", "physis")
     report(r.returncode == 0 and "physis" in r.stdout, "cozypkg search finds it")
     with tempfile.TemporaryDirectory() as tmp:
         (pathlib.Path(tmp) / "t.yaml").write_text(yaml.safe_dump({**entry, "kind": "Image"}), encoding="utf-8")
@@ -127,26 +124,19 @@ def check_validate() -> None:
 
 
 def dangling(tree: pathlib.Path) -> set[str]:
-    refs = set()
-    for app in NEEDS_CLUSTER:
-        refs |= {r["spec"]["chartRef"]["name"] for r in of_kind(render(tree / "apps" / app, "cluster=demo"), "HelmRelease")}
+    refs = {r["spec"]["chartRef"]["name"] for r in of_kind(render(tree / "apps/physis-workbench"), "HelmRelease")}
     return (refs or {"nothing rendered"}) - artifacts(tree)
 
 
 def check_references() -> None:
-    print("HelmReleases of the applications")
+    print("HelmReleases of the workbench")
     tree = ROOT / PACKAGES
     report(not dangling(tree), "every chart they name is a component of this repository")
-    for app in sorted(NEEDS_CLUSTER):
-        for file in ("_helpers.tpl", "releases.yaml"):
-            name = f"apps/{app}/templates/{file}"
-            if (tree / name).exists() and "physis-apps-default-" in (tree / name).read_text(encoding="utf-8"):
-                mutate(name, "physis-apps-default-", "physis-default-", lambda t: bool(dangling(t)), f"a wrong prefix in {name} is noticed")
-    inner = of_kind(render(tree / "apps/physis", "cluster=demo"), "HelmRelease")
-    report(len(inner) == 2 and all(r["metadata"]["labels"].get(SHARD) == "tenants" for r in inner), "so do the two releases of physis")
-    for chart, count in (("physis-freeze", 6), ("physis-toolbox", 5)):
-        report(len(render(tree / "system" / chart) or []) >= count, f"{chart} renders")
-    releases = of_kind(render(tree / "apps/physis-workbench", "cluster=demo"), "HelmRelease")
+    mutate(
+        "apps/physis-workbench/templates/releases.yaml", "physis-apps-default-", "physis-default-",
+        lambda t: bool(dangling(t)), "a wrong prefix is noticed",
+    )
+    releases = of_kind(render(tree / "apps/physis-workbench"), "HelmRelease")
     report(len(releases) == 3, "the workbench orders three applications")
     for r in releases:
         app = r["spec"]["chartRef"]["name"].removeprefix("physis-apps-default-")
@@ -167,13 +157,48 @@ def check_schemas() -> None:
         schema = json.loads((chart / "values.schema.json").read_text(encoding="utf-8"))
         values = yaml.safe_load((chart / "values.yaml").read_text(encoding="utf-8"))
         report(same_shape(schema, values), f"{app}: the schema has the keys and the defaults of values.yaml")
-        report(render(chart, *required(app), "_cluster.solver=http01", "_namespace.host=x") is not None, f"{app}: accepts what the engine adds")
-        report(render(chart, *required(app), "host=https://x/", "hosts.lab=https://x/") is None, f"{app}: refuses a host that is a URL")
-    for app in sorted(NEEDS_CLUSTER):
-        report(render(ROOT / PACKAGES / "apps" / app) is None, f"{app}: refuses to install without a cluster")
+        report(render(chart, "_cluster.solver=http01", "_namespace.host=x") is not None, f"{app}: accepts what the engine adds")
+        report(render(chart, "host=https://x/", "hosts.lab=https://x/") is None, f"{app}: refuses a host that is a URL")
     chart = ROOT / PACKAGES / "apps/physis"
-    for wrong in ("freeze.mode=block", "freeze.colour=red", "toolbox.role=cluster-admin", "freeze.today=tomorrow"):
-        report(render(chart, "cluster=demo", wrong) is None, f"physis: refuses {wrong}")
+    substrate = "substrates[0].name=a,substrates[0].physics=sfq,substrates[0].zone=FR"
+    fleet = of_kind(render(chart, substrate), "ConfigMap")[0]["data"]["fleet.tsv"].splitlines()[-1]
+    report(fleet.split("\t") == ["a", "sfq", "FR", "tenant", "EU", "1"], "physis: a substrate gets the defaults of its fields")
+    for wrong in ("gridData=guess", substrate.replace("sfq", "abacus"), substrate.replace("FR", "XX"), substrate.replace("name=a", "name=A b"),
+                  "principals[0].name=anna,principals[0].publicKey=short", "storageSize=lots"):
+        report(render(chart, wrong) is None, f"physis: refuses {wrong}")
+
+
+def check_copies() -> None:
+    """The images and the schema name what the Go code and deploy/ hold."""
+    print("Copies")
+    repository = ROOT.parent
+    schema = json.loads((ROOT / PACKAGES / "apps/physis/values.schema.json").read_text(encoding="utf-8"))
+    fields = schema["properties"]["substrates"]["items"]["properties"]
+    fleet = [line.split("\t") for line in (repository / "hack/fleet.tsv").read_text(encoding="utf-8").splitlines() if line and line[0] != "#"]
+    report({row[1] for row in fleet} <= set(fields["physics"]["enum"]), "the schema has every physics of the project's own fleet")
+    report({row[2] for row in fleet} <= set(fields["zone"]["enum"]), "and every zone")
+    recipe = (ROOT / "images/plane/Containerfile").read_text(encoding="utf-8")
+    pod = (ROOT / PACKAGES / "apps/physis/templates/physis.yaml").read_text(encoding="utf-8")
+    manifests = set(re.findall(r"/usr/share/physis/manifests/(\S+\.yaml)", pod))
+    report(bool(manifests) and all(f"deploy/{m}" in recipe for m in manifests), "the image has every manifest that bootstrap applies")
+    programs = set(re.findall(r"command: \[(physis-\w+)\]", pod))
+    report(len(programs) == 4 and all(f"./cmd/{p}" in recipe for p in programs), "and every program that the pod runs")
+
+
+def check_docs() -> None:
+    print("Documents")
+    version = yaml.safe_load((ROOT / "index/physis.yaml").read_text(encoding="utf-8"))["version"]
+    text = (ROOT.parent / "INSTALL.md").read_text(encoding="utf-8")
+    report(not stale(text, version), f"INSTALL.md installs {version}")
+    report(stale(text.replace(version, "v9.9.9"), version), "mutation: another version in INSTALL.md is noticed")
+
+
+def stale(text: str, version: str) -> bool:
+    """Whether a reference to our packages names another version than the index."""
+    ours = re.findall(r"ghcr\.io/kuberoot-dev/physis\S*:(v?\d[\w.-]*)", text)
+    ours += re.findall(r"releases/download/(v[\w.-]+)/physis", text)
+    ours += ["v" + v for v in re.findall(r"--version (\d[\w.-]*)", text)]
+    return not ours or any(v != version for v in ours)
 
 
 def same_shape(schema: dict, values: dict) -> bool:
@@ -189,28 +214,41 @@ def same_shape(schema: dict, values: dict) -> bool:
     return True
 
 
-def reads_admin(tree: pathlib.Path) -> list[str]:
-    """Long-running containers that mount the administrator's Secret."""
+def bootstrap_tokens(tree: pathlib.Path) -> list[str]:
+    """Containers that can read the token of system:masters or the CA's key."""
     out = []
-    for d in of_kind(render(tree / "apps/physis", "cluster=demo"), "Deployment"):
+    for d in of_kind(render(tree / "apps/physis"), "Deployment"):
         spec = d["spec"]["template"]["spec"]
-        admin = {v["name"] for v in spec["volumes"] if "secret" in v}
-        out += [c["name"] for c in spec["containers"] if admin & {m["name"] for m in c["volumeMounts"]}]
+        for c in spec["containers"] + spec["initContainers"]:
+            if {"pki", "parts"} & {m["name"] for m in c["volumeMounts"]}:
+                out.append(c["name"])
     return out
+
+
+def restricted(docs: list[dict]) -> bool:
+    for d in of_kind(docs, "Deployment"):
+        spec = d["spec"]["template"]["spec"]
+        if not spec["securityContext"]["runAsNonRoot"] or spec["securityContext"]["seccompProfile"]["type"] != "RuntimeDefault":
+            return False
+        for c in spec["containers"] + spec.get("initContainers", []):
+            s = c["securityContext"]
+            if s["allowPrivilegeEscalation"] or s["capabilities"]["drop"] != ["ALL"]:
+                return False
+    return True
 
 
 def check_access() -> None:
     print("Access")
     tree = ROOT / PACKAGES
-    report(not reads_admin(tree), "Headlamp's container does not see the administrator's kubeconfig")
-    mutate(
-        "apps/physis/templates/headlamp.yaml", "- {name: kube, mountPath: /kube, readOnly: true}",
-        "- {name: admin, mountPath: /kube, readOnly: true}", lambda t: bool(reads_admin(t)), "Headlamp with that kubeconfig is noticed",
-    )
+    report("grid" not in bootstrap_tokens(tree), "the container that talks to the internet has no keys")
     for app in ("physis", "physis-handbook", "physis-lab"):
+        report(restricted(render(tree / "apps" / app) or []), f"{app}: its pods meet the restricted standard")
+    services = [of_kind(render(tree / "apps/physis", f"external={e}"), "Service")[0]["spec"]["type"] for e in ("false", "true")]
+    report(services == ["ClusterIP", "LoadBalancer"], "physis: its API leaves the cluster only when asked to")
+    for app in ("physis-handbook", "physis-lab"):
         chart = tree / "apps" / app
-        report(not of_kind(render(chart, *required(app)), "Ingress"), f"{app}: no Ingress without a host")
-        found = of_kind(render(chart, *required(app), f"host={HOST}"), "Ingress")
+        report(not of_kind(render(chart), "Ingress"), f"{app}: no Ingress without a host")
+        found = of_kind(render(chart, f"host={HOST}"), "Ingress")
         report(
             len(found) == 1 and found[0]["spec"]["tls"][0]["hosts"] == [HOST]
             and found[0]["metadata"]["annotations"]["nginx.ingress.kubernetes.io/ssl-redirect"] == "true",
@@ -221,7 +259,7 @@ def check_access() -> None:
 def main() -> int:
     if not COZYPKG:
         sys.exit("cozypkg is not in $PATH; set COZYPKG")
-    for check in (check_index, check_validate, check_references, check_schemas, check_access):
+    for check in (check_index, check_validate, check_references, check_schemas, check_copies, check_access, check_docs):
         check()
     print(f"\n{len(failures)} failed")
     return 1 if failures else 0
