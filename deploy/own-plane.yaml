@@ -1,0 +1,58 @@
+# What a control plane that belongs to physis alone needs on top of rbac.yaml:
+# an administrator, and a caller, the identity for agents that submit work.
+# Both are the names in client certificates (the Cozystack application makes
+# them; any other issuer the API server trusts will do).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: physis-admin}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+subjects: [{kind: User, name: physis-admin, apiGroup: rbac.authorization.k8s.io}]
+---
+# A caller reads what it needs to choose and to verify, and creates problems.
+# It cannot change one afterwards, so it cannot approve its own plan.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: physis-caller}
+rules:
+- apiGroups: [physis.kuberoot.dev]
+  resources: [substrates, links, mandates, receipts, problems]
+  verbs: [get, list, watch]
+- apiGroups: [physis.kuberoot.dev]
+  resources: [problems]
+  verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: physis-caller}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: physis-caller}
+subjects: [{kind: User, name: physis-caller, apiGroup: rbac.authorization.k8s.io}]
+---
+# Whatever a caller submits must be signed under a mandate; the scheduler and
+# the agents then check who signed it. The approval of a plan is a person's.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: physis-caller-mandate}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [physis.kuberoot.dev]
+      apiVersions: ["*"]
+      operations: [CREATE]
+      resources: [problems]
+  matchConditions:
+  - {name: the-caller, expression: "request.userInfo.username == 'physis-caller'"}
+  validations:
+  - expression: "has(object.spec.mandate) && object.spec.mandate != '' && has(object.spec.submission)"
+    message: "a caller's problem must name a mandate and carry a signature under it (physis-submit sign)"
+    reason: Forbidden
+  - expression: "!has(object.metadata.annotations) || !('physis.kuberoot.dev/approved' in object.metadata.annotations)"
+    message: "a caller cannot approve its own plan"
+    reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: physis-caller-mandate}
+spec:
+  policyName: physis-caller-mandate
+  validationActions: [Deny]
