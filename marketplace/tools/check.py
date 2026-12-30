@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks of the Physis catalog.
+"""Checks of the physis catalog.
 
 cozypkg validates the structure of the repository and the chart references of
 the application definitions. This script checks what cozypkg does not look at:
