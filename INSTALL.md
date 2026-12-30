@@ -17,7 +17,7 @@
 
 - Cozystack 1.7.0 or later, the first release whose `cozypkg` can connect a repository.
 - For connecting it, administrator access to the Cozystack cluster, and the command `flux`, which `cozypkg` calls. The [Flux documentation](https://fluxcd.io/flux/installation/#install-the-flux-cli) says how to install it. For ordering, access to a tenant.
-- In the tenant's quota, limits of 1.6 CPU and 2.3 GiB of memory for physis, and 0.1 CPU for each of the handbook and the labs. physis requests 0.16 CPU and 712 MiB. It takes no disk, unless you choose a storage class; then it takes 1 GiB.
+- In the tenant's quota, limits of 1.35 CPU and 2.3 GiB of memory for physis, and 0.1 CPU for each of the handbook and the labs. physis requests 0.16 CPU and 712 MiB. It takes no disk, unless you choose a storage class; then it takes 1 GiB.
 - Access to the internet from the tenant for live grid data. Without it, order physis with `gridData: example`.
 
 ### Get cozypkg
@@ -212,7 +212,7 @@ On macOS take `physis-darwin-arm64.tar.gz`, or `physis-darwin-amd64.tar.gz` for 
 
 ```console
 $ kubectl -n tenant-example get events --field-selector reason=FailedCreate
-... is forbidden: exceeded quota: tenant-quota, requested: limits.cpu=1450m, used: limits.cpu=15960m, limited: limits.cpu=16
+... is forbidden: exceeded quota: tenant-quota, requested: limits.cpu=1350m, used: limits.cpu=14950m, limited: limits.cpu=16
 ```
 
 Free some of the quota or ask the administrator for more.
