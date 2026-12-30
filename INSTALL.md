@@ -1,5 +1,7 @@
 # Installing physis
 
+*Русская версия: [INSTALL.ru.md](INSTALL.ru.md)*
+
 [What physis is](README.md)
 
 ## What you will get

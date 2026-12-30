@@ -1,5 +1,7 @@
 # The Cozystack catalog of physis
 
+*Русская версия: [README.ru.md](README.ru.md)*
+
 Cozystack is a platform for building clouds, and its tenants order applications from a catalog. This directory adds physis to it. To install, read [INSTALL.md](../INSTALL.md); this page is for working on the catalog.
 
 | Path | What |
