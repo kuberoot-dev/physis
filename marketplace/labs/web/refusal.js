@@ -8,7 +8,7 @@ metadata:
 spec:
   class: maxcut
   instance:
-    random: {n: 800, p: 0.1, seed: 1}
+    random: {"n": 800, p: 0.1, seed: 1}
   quality: 0.99
   policy: min-energy
   deadlineSeconds: 3600

@@ -28,8 +28,12 @@ from receipts once real hardware is attached.
 
 > Status: research prototype. See `docs/limitations.md` before quoting a number.
 
+**[Install it](INSTALL.md)** in Cozystack or on any Kubernetes, or try its
+planner in the [browser labs](https://kuberoot-dev.github.io/physis/labs/).
+
 ## Documents
 
+- [INSTALL.md](INSTALL.md) — how to install physis, and what to do when it does not work.
 - `docs/design.ru.md` — from the forces shaping computing to the design (Russian).
 - `docs/principles.md` — the fourteen principles.
 - `docs/conformance.md` — the tomorrow conformance suite, version 0.1.
@@ -39,6 +43,19 @@ from receipts once real hardware is attached.
 - `docs/verification.md` — how every claim and link of the article was checked.
 - `docs/references.md` — sources of every figure.
 - `docs/article.ru.md` — the full article (Russian).
+
+## Install in Cozystack
+
+The repository is also a catalog for [Cozystack](https://cozystack.io). An
+order gives a tenant a physis of its own: the API, the scheduler and twenty
+substrates in one pod, and a kubeconfig in a Secret.
+
+```bash
+cozypkg tap oci://ghcr.io/kuberoot-dev/physis/catalog:v0.1.0
+cozypkg add physis.apps
+```
+
+[INSTALL.md](INSTALL.md) has the whole way, and `marketplace/` the charts.
 
 ## Layout
 
@@ -57,6 +74,8 @@ from receipts once real hardware is attached.
 | `cmd/physis-mcp`, `pkg/mcp` | MCP server over stdio: the API as tools for AI agents |
 | `cmd/physis-conformance` | The conformance suite |
 | `cmd/physis-calibrate`, `cmd/physis-sim`, `cmd/physis-data`, `cmd/physis-load` | Experiments |
+| `cmd/physis-bootstrap`, `cmd/physis-fleet`, `cmd/physis-grid` | One pod with an API server of its own: preparing it, running the agents, keeping the grid data |
+| `marketplace/` | The Cozystack catalog: charts, images, handbook and browser labs |
 | `deploy/` | CRDs, RBAC, manifests, Helm chart and kubepkg recipe for kuberoot |
 
 ## Try it on a control plane with no nodes

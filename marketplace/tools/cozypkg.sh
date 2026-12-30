@@ -1,20 +1,14 @@
 #!/usr/bin/env bash
-# Builds cozypkg, Cozystack's package tool, into a directory:
+# Puts cozypkg, Cozystack's package tool, into a directory:
 #
 #   cozypkg.sh <directory>
-#
-# The releases don't have the validate command yet, so it is built from a
-# pinned commit.
 set -euo pipefail
 
-COZYSTACK_COMMIT="${COZYSTACK_COMMIT:-ff52aeb44e54d5e851ca18a343e7b66a15c9e571}"
+version=v1.8.1
+sha256=897233ef0c7d00122d01c0708548a3348c68ee85aed996a9705bd3b4fe5e1fc4
 mkdir -p "${1:?say where cozypkg goes}"
-out="$(cd "$1" && pwd)"
-source_dir="$(mktemp -d)"
-trap 'rm -rf "${source_dir}"' EXIT
-
-git clone --quiet --filter=blob:none --no-checkout https://github.com/cozystack/cozystack.git "${source_dir}"
-git -C "${source_dir}" checkout --quiet "${COZYSTACK_COMMIT}"
-(cd "${source_dir}" && go build -o "${out}/cozypkg" ./cmd/cozypkg)
-"${out}/cozypkg" validate --help >/dev/null
-echo "${out}/cozypkg"
+cd "$1"
+curl -fsSL -o cozypkg.tar.gz "https://github.com/cozystack/cozystack/releases/download/$version/cozypkg-linux-amd64.tar.gz"
+echo "$sha256  cozypkg.tar.gz" | sha256sum --check --quiet
+tar -xzf cozypkg.tar.gz cozypkg
+./cozypkg --version

@@ -119,7 +119,7 @@ func build(root, out string) error {
 	}
 	for from, to := range map[string]string{
 		"marketplace/repos/physis/packages/apps/physis/logos/physis.svg": "handbook/logo.svg",
-		"marketplace/site/index.html": "index.html",
+		"marketplace/site/index.html":                                    "index.html",
 	} {
 		if err := copyFile(filepath.Join(root, from), filepath.Join(out, to)); err != nil {
 			return err
