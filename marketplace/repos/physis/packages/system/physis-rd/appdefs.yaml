@@ -34,6 +34,9 @@ apps:
     weight: 30
   - component: physis-workbench
     makesReleases: true
+    # The applications it orders. Each one is a release of its own, named
+    # <workbench>-<part>, and the tenant sees what the application shows.
+    parts: [physis, physis-handbook, physis-lab]
     kind: PhysisWorkbench
     singular: physis Workbench
     plural: physis Workbenches

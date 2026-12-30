@@ -47,7 +47,7 @@ sudo install cozypkg /usr/local/bin/
 ### Администратору: подключить репозиторий
 
 ```bash
-cozypkg tap oci://ghcr.io/kuberoot-dev/physis/catalog:v0.1.0
+cozypkg tap oci://ghcr.io/kuberoot-dev/physis/catalog:v0.1.1
 ```
 
 Эта команда подключает репозиторий, но ничего не устанавливает. Чтобы его приложения появились в каталоге, создайте объект `Package`:
@@ -163,7 +163,7 @@ cozypkg untap physis.apps
 Нужны Kubernetes 1.29 или новее, Helm 3.8 или новее и права в одном неймспейсе. Своих видов ресурсов physis в ваш кластер не добавляет, потому что приносит собственный API-сервер.
 
 ```bash
-helm install physis oci://ghcr.io/kuberoot-dev/physis/charts/physis --version 0.1.0 \
+helm install physis oci://ghcr.io/kuberoot-dev/physis/charts/physis --version 0.1.1 \
   --namespace physis --create-namespace --wait --timeout 10m
 ```
 
@@ -186,8 +186,8 @@ kubectl --kubeconfig physis.conf get substrates
 Справочник и упражнения:
 
 ```bash
-helm install physis-handbook oci://ghcr.io/kuberoot-dev/physis/charts/physis-handbook --version 0.1.0 --namespace physis --wait
-helm install physis-lab oci://ghcr.io/kuberoot-dev/physis/charts/physis-lab --version 0.1.0 --namespace physis --wait
+helm install physis-handbook oci://ghcr.io/kuberoot-dev/physis/charts/physis-handbook --version 0.1.1 --namespace physis --wait
+helm install physis-lab oci://ghcr.io/kuberoot-dev/physis/charts/physis-lab --version 0.1.1 --namespace physis --wait
 kubectl -n physis port-forward service/physis-lab 8080:80
 ```
 
@@ -206,8 +206,8 @@ kind create cluster --name physis
 `physis-submit` создаёт ключи, подписывает мандаты и заказы и проверяет квитанции. `physis-conformance` проверяет установку, у которой есть данные об энергосетях всех зон, а `physis-mcp` открывает API агентам ИИ в виде инструментов. Каждая программа — один файл:
 
 ```bash
-curl -fsSLO https://github.com/kuberoot-dev/physis/releases/download/v0.1.0/physis-linux-amd64.tar.gz
-curl -fsSLO https://github.com/kuberoot-dev/physis/releases/download/v0.1.0/checksums.txt
+curl -fsSLO https://github.com/kuberoot-dev/physis/releases/download/v0.1.1/physis-linux-amd64.tar.gz
+curl -fsSLO https://github.com/kuberoot-dev/physis/releases/download/v0.1.1/checksums.txt
 sha256sum --check --ignore-missing checksums.txt
 tar -xzf physis-linux-amd64.tar.gz
 ./physis-conformance -kubeconfig physis.conf

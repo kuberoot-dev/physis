@@ -51,7 +51,7 @@ order gives a tenant a physis of its own: the API, the scheduler and twenty
 substrates in one pod, and a kubeconfig in a Secret.
 
 ```bash
-cozypkg tap oci://ghcr.io/kuberoot-dev/physis/catalog:v0.1.0
+cozypkg tap oci://ghcr.io/kuberoot-dev/physis/catalog:v0.1.1
 cozypkg add physis.apps
 ```
 
