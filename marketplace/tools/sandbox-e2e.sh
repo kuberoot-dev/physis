@@ -175,7 +175,7 @@ make_keys() {
 
 forward() { # <service> <port>, answers with the local port in $port
 	local log=$work/forward-$1
-	tenant port-forward "service/$1" ":$2" >"$log" 2>&1 &
+	"${tenant_kubectl[@]}" -n "$TENANT" port-forward "service/$1" ":$2" >"$log" 2>&1 &
 	forwards+=($!)
 	for _ in $(seq 100); do
 		port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$log")
@@ -232,7 +232,7 @@ holds() {
 }
 
 brief() {
-	jq -r '"       \(.metadata.name): \(.status.phase)\(if .status.plan then ", \(.status.plan.algorithm) on \(.status.plan.substrate), \(.status.plan.joules) J, \(.status.plan.gco2) gCO2e, \(.status.plan.eur) EUR" else "" end)\(if .status.message then ", " + .status.message else "" end)"' <<<"$1"
+	jq -r '"       \(.metadata.name): \(.status.phase)\(if .status.plan then ", \(.status.plan.algorithm) on \(.status.plan.substrate) at \(.status.plan.start), \(.status.plan.joules) J, \(.status.plan.gco2) gCO2e, \(.status.plan.eur) EUR" else "" end)\(if .status.message then ", " + .status.message else "" end)"' <<<"$1"
 }
 
 first_outcome() { # <release>
@@ -279,7 +279,7 @@ check_fleet() {
 }
 
 check_outcomes() {
-	local p q need substrate
+	local p q need other cap
 	fresh_namespace outcomes
 	step "An outcome is planned, solved and paid from its budget"
 	p=$(solve outcomes budgeted '{"budget": {"joules": 100, "gco2": 0.05}}')
@@ -291,18 +291,20 @@ check_outcomes() {
 	holds "a thousandth of the energy is refused as BudgetExceeded" "$q" '.status.phase == "Rejected" and (.status.reasonCodes | index("BudgetExceeded") != null)'
 
 	step "Constraints change the plan"
-	p=$(solve outcomes anywhere '{"dryRun": true, "policy": "min-carbon"}')
+	local large='"dryRun": true, "deferrable": true, "deadlineSeconds": 86400, "instance": {"random": {"n": 800, "p": 0.1, "seed": 1}}'
+	p=$(solve outcomes anywhere "{$large, \"policy\": \"min-carbon\"}")
 	brief "$p"
-	q=$(solve outcomes uk '{"dryRun": true, "policy": "min-carbon", "jurisdictions": ["UK"]}')
+	other=EU
+	[ "$(jq -r .status.plan.zone <<<"$p")" = GB ] || other=UK
+	q=$(solve outcomes elsewhere "{$large, \"policy\": \"min-carbon\", \"jurisdictions\": [\"$other\"]}")
 	brief "$q"
-	holds "the jurisdiction UK leads to GB" "$q" '.status.plan.zone == "GB"'
-	substrate=$(jq -r .status.plan.substrate <<<"$p")
-	if [ "$substrate" != "$(jq -r .status.plan.substrate <<<"$q")" ]; then ok "and away from $substrate"; else fail "the plan is the same"; fi
-	p=$(solve outcomes real '{"dryRun": true, "policy": "fastest", "physics": ["cpu"]}')
+	holds "the jurisdiction $other moves it to another zone" "$q" ".status.plan.zone != null and .status.plan.zone != \"$(jq -r .status.plan.zone <<<"$p")\""
+	p=$(solve outcomes soon "{$large, \"policy\": \"fastest\", \"physics\": [\"cpu\"]}")
 	brief "$p"
-	q=$(solve outcomes clean "{\"dryRun\": true, \"policy\": \"fastest\", \"physics\": [\"cpu\"], \"budget\": {\"gco2\": $(jq '[.status.pareto[].gco2] | min * 1.0001' <<<"$p")}}")
+	cap=$(jq '.status.plan.gco2 * 0.8' <<<"$p")
+	q=$(solve outcomes clean "{$large, \"policy\": \"fastest\", \"physics\": [\"cpu\"], \"budget\": {\"gco2\": $cap}}")
 	brief "$q"
-	holds "a cap on CO2e holds" "$q" '.status.plan.gco2 <= .spec.budget.gco2'
+	holds "a cap of four fifths of its CO2e makes another plan, within the cap" "$q" ".status.plan.gco2 <= $cap"
 }
 
 check_receipts() {
@@ -341,16 +343,16 @@ check_mandates() {
 	refused "the caller writing a mandate" "forbidden" caller -n agents create -f - <<<'{"apiVersion": "physis.kuberoot.dev/v1alpha1", "kind": "Mandate", "metadata": {"name": "mine"}, "spec": {"principal": "anna", "namespace": "agents", "autonomy": "directed", "key": "", "signature": ""}}'
 	refused "the caller reading Secrets" "forbidden" caller -n physis-system get secrets
 
-	mandate daily -joules-per-day 100 -zones FR,DE
+	mandate daily -joules-per-day 100 -zones GB
 	p=$(signed bot within '{"mandate": "daily", "requestID": "one"}')
 	brief "$p"
 	holds "the bot's signed work runs under anna's mandate" "$p" '.status.phase == "Succeeded" and .status.workload.id != null'
-	holds "in the zones she named" "$p" '.status.plan.zone == "FR" or .status.plan.zone == "DE"'
+	holds "in the zone she named" "$p" '.status.plan.zone == "GB"'
 	admin -n agents get receipt "$(jq -r .status.result.receipt <<<"$p")" -o json >"$work/signed.json"
 	passes "the receipt names who asked" "was asked for by $(cut -d' ' -f2 "$KEYS/bot.pub") " env -i "$submit" verify -receipt "$work/signed.json"
 	p=$(signed stranger foreign '{"mandate": "daily", "requestID": "two"}')
 	holds "a key she did not name is refused" "$p" '.status.reasonCodes == ["SignerNotDelegated"]'
-	p=$(signed bot outside '{"mandate": "daily", "requestID": "three", "zones": ["GB"]}')
+	p=$(signed bot outside '{"mandate": "daily", "requestID": "three", "zones": ["FR"]}')
 	holds "so is a zone she did not name" "$p" '.status.reasonCodes == ["ZoneNotAllowed"]'
 	p=$(signed bot replay '{"mandate": "daily", "requestID": "one"}')
 	holds "and the same request again" "$p" '.status.reasonCodes == ["Duplicate"]'

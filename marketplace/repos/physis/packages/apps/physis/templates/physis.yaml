@@ -55,7 +55,7 @@ spec:
             - --compact-min-retain=100
           resources:
             requests: {cpu: 20m, memory: 64Mi}
-            limits: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: 150m, memory: 256Mi}
           securityContext: {{- $secure | nindent 12 }}
           volumeMounts:
             - {name: lasting, mountPath: /var/lib/kine, subPath: kine}
@@ -148,7 +148,7 @@ spec:
             timeoutSeconds: 3
           resources:
             requests: {cpu: 50m, memory: 256Mi}
-            limits: {cpu: 400m, memory: 1536Mi}
+            limits: {cpu: 300m, memory: 1Gi}
           securityContext: {{- $secure | nindent 12 }}
           volumeMounts:
             - {name: parts, mountPath: /parts, readOnly: true}
@@ -162,7 +162,7 @@ spec:
           args: [-kubeconfig=/parts/scheduler.conf, -learn=/usr/share/physis/learn.json, -grid-dir=/grid]
           resources:
             requests: {cpu: 20m, memory: 48Mi}
-            limits: {cpu: 150m, memory: 256Mi}
+            limits: {cpu: 100m, memory: 256Mi}
           securityContext: {{- $secure | nindent 12 }}
           volumeMounts:
             - {name: parts, mountPath: /parts, readOnly: true}
@@ -192,7 +192,7 @@ spec:
             - --cert-dir=/tmp/certs
           resources:
             requests: {cpu: 10m, memory: 64Mi}
-            limits: {cpu: 100m, memory: 192Mi}
+            limits: {cpu: 50m, memory: 128Mi}
           securityContext: {{- $secure | nindent 12 }}
           volumeMounts:
             - {name: pki, mountPath: /pki, readOnly: true}
