@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wait for noon · physis labs</title>
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="noon.js"></script>
+</head>
+<body>
+<nav aria-label="Site"><a href="./">All labs</a><a href="../handbook/">Handbook</a></nav>
+<main>
+<h1>Wait for noon</h1>
+<p>The same amount of energy emits less when the sun is on the grid. Work that can wait may be planned for that hour.</p>
+<p><strong>Goal:</strong> run the Problem on a CPU in DE with at most 0.17&nbsp;mg of CO₂e. Its result is needed within a day.</p>
+<ol>
+<li>Plan the Problem as it is and read its emissions.</li>
+<li>Look for the hours that are clean enough.</li>
+<li>Let the work wait: <code>deferrable</code> allows it to, and <code>deadlineSeconds</code> says for how long. The policy decides whether it does.</li>
+</ol>
+<div id="grid"></div>
+<label for="problem">problem.yaml</label>
+<textarea id="problem" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+<div class="row"><button type="button" id="run" data-wait disabled>Plan</button><button type="button" id="reset" data-wait disabled>Start over</button></div>
+<div id="plan" aria-live="polite"></div>
+<h2>Check</h2>
+<button type="button" id="check" class="main" data-wait disabled>Check my work</button>
+<p id="verdict" role="status">Loading the lab…</p>
+<p><a href="refusal.html">Next: Read a refusal</a></p>
+</main>
+</body>
+</html>

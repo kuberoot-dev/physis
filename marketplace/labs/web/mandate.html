@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A mandate for an agent · physis labs</title>
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="mandate.js"></script>
+</head>
+<body>
+<nav aria-label="Site"><a href="./">All labs</a><a href="../handbook/">Handbook</a></nav>
+<main>
+<h1>A mandate for an agent</h1>
+<p>Anna lets an agent submit work in her name. Her mandate is a signed statement of what it may use; the scheduler refuses the rest.</p>
+<p><strong>Goal:</strong> write a mandate under which</p>
+<ul>
+<li><code>routes</code> and <code>check</code> run,</li>
+<li>nothing runs outside of FR and DE,</li>
+<li><code>thorough</code> waits for Anna,</li>
+<li>and the agent, which ends its day in a loop, uses at most 60&nbsp;J.</li>
+</ul>
+<p>The fields are <code>zones</code>, <code>joulesPerDay</code>, <code>autonomy</code> (<code>directed</code>, <code>augmented</code> or <code>manual</code>) and <code>approveAboveJoules</code>, which counts for <code>augmented</code>.</p>
+<label for="mandate">mandate.yaml</label>
+<textarea id="mandate" spellcheck="false" autocapitalize="off" autocomplete="off" style="min-height:14rem"></textarea>
+<div class="row"><button type="button" id="run" data-wait disabled>Sign it and run the day</button><button type="button" id="reset" data-wait disabled>Start over</button></div>
+<div id="day" aria-live="polite"></div>
+<h2>Check</h2>
+<button type="button" id="check" class="main" data-wait disabled>Check my work</button>
+<p id="verdict" role="status">Loading the lab…</p>
+<p><a href="./">All labs</a></p>
+</main>
+</body>
+</html>

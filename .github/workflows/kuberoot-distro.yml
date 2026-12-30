@@ -14,6 +14,7 @@ on:
     paths:
       - deploy/kuberoot-distro/**
       - hack/e2e/kuberoot-distro.sh
+      - hack/e2e/example-grid.py
       - cmd/physis-agent/**
       - cmd/physis-scheduler/**
       - cmd/physis-conformance/**
@@ -47,6 +48,17 @@ jobs:
             /mnt/work/out/amd64/kernel.flavour
             /mnt/work/out/amd64/modules
           key: kernel-amd64-${{ hashFiles('kuberoot/kernel/**', 'kuberoot/scripts/build-kernel.sh', 'kuberoot/scripts/build-drbd.sh', 'kuberoot/scripts/kernel-flavour.sh') }}
+      # Live data when the service answers for every zone it covers, example
+      # data otherwise: the suite tests physis, not Energy-Charts.
+      - name: grid data for the test
+        id: grid
+        run: |
+          source=live
+          for c in de fr pl; do
+            curl -fsS -m 60 -o /dev/null "https://api.energy-charts.info/public_power?country=$c" || source=example
+          done
+          echo "source=$source" >>"$GITHUB_OUTPUT"
+          echo "Grid data of this run: $source" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: physis, staged into the image
         run: |
           sed 's|/data|data|g' deploy/fetch-data.sh | sed 's/wget -q -O/curl -fsSL -o/' | sh
@@ -60,6 +72,10 @@ jobs:
           cp results/learn.json $stage/usr/share/physis/learn.json
           mkdir -p kuberoot/distros/physis
           cp -r deploy/kuberoot-distro/. kuberoot/distros/physis/
+          if [ "${{ steps.grid.outputs.source }}" = example ]; then
+            GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o $stage/usr/bin/physis-grid ./cmd/physis-grid
+            hack/e2e/example-grid.py kuberoot/distros/physis/profile.yaml
+          fi
       - name: image
         env:
           KUBEROOT_DISTRO: physis

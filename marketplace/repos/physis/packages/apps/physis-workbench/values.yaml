@@ -1,0 +1,40 @@
+##
+## @section physis
+##
+
+## @param {string} gridData - Where the carbon intensity and the prices of the grids come from. "live" asks Energy-Charts and the GB Carbon Intensity API and needs the internet; "example" is invented data that needs nothing.
+gridData: live
+
+## @param {[]Principal} principals - People whose mandates count.
+## @field {string} name - Name of the person, as in the mandate.
+## @field {string} publicKey - Public Ed25519 key in hex, from physis-submit keygen.
+principals: []
+
+## @param {bool} external - Give the API an address outside of the cluster.
+external: false
+
+## @param {string} storageClass - Storage class of a volume for problems, receipts and keys. Empty: they last as long as the pod.
+storageClass: ""
+
+##
+## @section Learning
+##
+
+## @param {bool} handbook - Install the handbook.
+handbook: true
+
+## @param {bool} lab - Install the browser labs.
+lab: true
+
+##
+## @section Hosts
+##
+
+## @param {Hosts} hosts - Host names. The handbook and the labs are served over HTTPS; a part without a name has only a Service.
+## @field {string} api - Address or host name of the API for the kubeconfigs, once its external address is known.
+## @field {string} handbook - Host name of the handbook.
+## @field {string} lab - Host name of the labs.
+hosts:
+  api: ""
+  handbook: ""
+  lab: ""

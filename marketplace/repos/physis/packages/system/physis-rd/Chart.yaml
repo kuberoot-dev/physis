@@ -1,0 +1,5 @@
+apiVersion: v2
+name: physis-rd
+description: "The application definitions of the physis repository"
+type: application
+version: 0.1.0

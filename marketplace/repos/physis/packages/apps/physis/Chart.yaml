@@ -1,0 +1,6 @@
+apiVersion: v2
+name: physis
+description: "physis: work planned by outcome over emulated physics, on a Kubernetes API of its own without nodes"
+type: application
+version: 0.1.0
+icon: /logos/physis.svg

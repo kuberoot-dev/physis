@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "physis.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.external | ternary "LoadBalancer" "ClusterIP" }}
+  selector: {{- include "physis.selector" . | nindent 4 }}
+  ports:
+    - {name: https, port: 6443, targetPort: https}

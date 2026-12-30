@@ -11,3 +11,5 @@ SESSION_LOG.md
 /physis-agent
 /physis-ca
 /physis-locate
+/_site/
+/dist/

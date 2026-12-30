@@ -70,6 +70,10 @@ type Receipt struct {
 	CI             float64   `json:"ciGPerKWh"`
 	GCO2           float64   `json:"gco2"`
 	EUR            float64   `json:"eur"`
+	// GridSource says where the carbon intensity and the price come from:
+	// "live" providers, or "example", which is invented data. Empty when the
+	// agent fetched them itself.
+	GridSource string `json:"gridSource,omitempty"`
 	// Chain.
 	Seq  uint64 `json:"seq"`
 	Prev string `json:"prev"` // hash of the previous receipt of this agent

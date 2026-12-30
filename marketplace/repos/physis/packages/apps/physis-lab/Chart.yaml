@@ -1,0 +1,8 @@
+apiVersion: v2
+name: physis-lab
+description: "Browser labs: planning by carbon, energy, money and time, receipts and mandates"
+type: application
+version: 0.1.0
+icon: /logos/physis-lab.svg
+dependencies:
+  - {name: physis-web, version: 0.1.0, repository: ""}

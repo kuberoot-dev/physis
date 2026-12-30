@@ -1,0 +1,71 @@
+# Made by tools/gen-appdefs.py from appdefs.yaml and the chart's schema and logo.
+apiVersion: cozystack.io/v1alpha1
+kind: ApplicationDefinition
+metadata:
+  name: physis-workbench
+spec:
+  application:
+    kind: PhysisWorkbench
+    plural: physisworkbenches
+    singular: physisworkbench
+    openAPISchema: '{"$schema":"http://json-schema.org/draft-07/schema#","title":"Chart Values","type":"object","$comment":"The root is open on purpose: the Cozystack engine adds _cluster and _namespace to the values of every application.","properties":{"gridData":{"description":"Where the carbon intensity and the prices of the grids come from. \"live\" asks Energy-Charts and the GB Carbon Intensity API and needs the internet; \"example\" is invented data that needs nothing.","type":"string","enum":["live","example"],"default":"live"},"principals":{"description":"People whose mandates count.","type":"array","default":[],"items":{"type":"object","additionalProperties":false,"required":["name","publicKey"],"properties":{"name":{"description":"Name of the person, as in the mandate.","type":"string","maxLength":63,"pattern":"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$"},"publicKey":{"description":"Public Ed25519 key in hex, from physis-submit keygen.","type":"string","pattern":"^[0-9a-f]{64}$"}}}},"external":{"description":"Give the API an address outside of the cluster.","type":"boolean","default":false},"storageClass":{"description":"Storage class of a volume for problems, receipts and keys. Empty: they last as long as the pod.","type":"string","maxLength":253,"default":""},"handbook":{"description":"Install the handbook.","type":"boolean","default":true},"lab":{"description":"Install the browser labs.","type":"boolean","default":true},"hosts":{"description":"Host names. The handbook and the labs are served over HTTPS; a part without a name has only a Service.","type":"object","additionalProperties":false,"default":{},"properties":{"api":{"description":"Address or host name of the API for the kubeconfigs, once its external address is known.","type":"string","maxLength":253,"pattern":"^([a-zA-Z0-9]([a-zA-Z0-9.:-]*[a-zA-Z0-9])?)?$","default":""},"handbook":{"description":"Host name of the handbook.","type":"string","maxLength":253,"pattern":"^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)?$","default":""},"lab":{"description":"Host name of the labs.","type":"string","maxLength":253,"pattern":"^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)?$","default":""}}}}}'
+  release:
+    prefix: physis-workbench-
+    labels:
+      sharding.fluxcd.io/key: tenants
+    chartRef:
+      kind: ExternalArtifact
+      name: physis-apps-default-physis-workbench
+      namespace: cozy-system
+    waitStrategy: legacy
+  dashboard:
+    category: Infrastructure Research
+    singular: physis Workbench
+    plural: physis Workbenches
+    description: physis, its handbook and its labs installed as one application
+    tags:
+    - physis
+    - environment
+    - education
+    weight: 40
+    icon: PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8cmVjdCB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHJ4PSIxMCIgZmlsbD0iIzEwMjYyYiIvPgogIDxwYXRoIGQ9Ik0xMCAyNGg0NE0xNiAyNHYyOE00OCAyNHYyOE0xNiA0MGgzMiIgc3Ryb2tlPSIjZTlmM2YxIiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgogIDxwYXRoIGQ9Ik0yMCAxNmM0LTggOC04IDEyIDBzOCA4IDEyIDAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2YyYjg0YiIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPC9zdmc+Cg==
+    keysOrder:
+    - - apiVersion
+    - - kind
+    - - metadata
+    - - metadata
+      - name
+    - - spec
+      - gridData
+    - - spec
+      - principals
+    - - spec
+      - external
+    - - spec
+      - storageClass
+    - - spec
+      - handbook
+    - - spec
+      - lab
+    - - spec
+      - hosts
+    - - spec
+      - hosts
+      - api
+    - - spec
+      - hosts
+      - handbook
+    - - spec
+      - hosts
+      - lab
+  services:
+    exclude: []
+    include: &id001
+    - resourceNames:
+      - physis-workbench-{{ .name }}
+  ingresses:
+    exclude: []
+    include: *id001
+  secrets:
+    exclude: []
+    include: []

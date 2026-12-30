@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find the forgery · physis labs</title>
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="forgery.js"></script>
+</head>
+<body>
+<nav aria-label="Site"><a href="./">All labs</a><a href="../handbook/">Handbook</a></nav>
+<main>
+<h1>Find the forgery</h1>
+<p>An agent signs a receipt for every run, and each receipt contains the hash of the one before it. The substrate publishes its key, so anyone can check its history without asking the system that wrote it.</p>
+<p><strong>Goal:</strong> say what was done to each of three histories of <code>ising-digital-pl</code>, an emulated annealer.</p>
+<ol>
+<li>Verify the chain, then its receipts one by one, with the published key and without it.</li>
+<li>Edit a receipt that verifies, and verify it again.</li>
+<li>Give your answer for all three.</li>
+</ol>
+<div class="row" role="group" aria-label="History"><button type="button" data-kind="0" data-wait disabled>History A</button><button type="button" data-kind="1" data-wait disabled>History B</button><button type="button" data-kind="2" data-wait disabled>History C</button></div>
+<h2 id="name">History A</h2>
+<div id="chain"></div>
+<div class="row"><button type="button" id="verify-chain" data-wait disabled>Verify the chain</button></div>
+<p id="chain-says" role="status"></p>
+<label for="receipt">Receipt</label>
+<textarea id="receipt" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+<div class="row"><button type="button" id="verify" data-wait disabled>Verify with the published key</button><button type="button" id="verify-any" data-wait disabled>Verify with the key it carries</button></div>
+<p id="says" role="status"></p>
+<h2>Your answer</h2>
+<label for="a0">What happened to history A?</label>
+<select id="a0" data-wait disabled><option value="">Choose</option><option value="edited">A receipt was edited after signing</option><option value="foreign">Another key signed receipts</option><option value="removed">A receipt was removed</option></select>
+<label for="a1">What happened to history B?</label>
+<select id="a1" data-wait disabled><option value="">Choose</option><option value="edited">A receipt was edited after signing</option><option value="foreign">Another key signed receipts</option><option value="removed">A receipt was removed</option></select>
+<label for="a2">What happened to history C?</label>
+<select id="a2" data-wait disabled><option value="">Choose</option><option value="edited">A receipt was edited after signing</option><option value="foreign">Another key signed receipts</option><option value="removed">A receipt was removed</option></select>
+<h2>Check</h2>
+<button type="button" id="check" class="main" data-wait disabled>Check my work</button>
+<p id="verdict" role="status">Loading the lab…</p>
+<p><a href="mandate.html">Next: A mandate for an agent</a></p>
+</main>
+</body>
+</html>

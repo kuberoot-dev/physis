@@ -1,0 +1,11 @@
+# The handbook and the browser labs, served by the applications
+# physis-handbook and physis-lab, whose charts configure nginx.
+# Built from the root of the repository:
+#   docker build -f marketplace/images/site/Containerfile .
+FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS build
+WORKDIR /src
+COPY . .
+RUN marketplace/labs/build.sh /site && find /site -type f ! -name '*.gif' ! -name '*.png' -exec gzip -9 -k {} + && chmod -R a+rX /site
+
+FROM nginxinc/nginx-unprivileged:1.29-alpine
+COPY --from=build /site /usr/share/nginx/html
