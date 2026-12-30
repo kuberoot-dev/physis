@@ -3,7 +3,7 @@ name: publish
 # Cozystack, the charts for any Kubernetes, and the command line programs. The
 # images, the catalog and the charts are signed with cosign without a stored key.
 #
-#   gh workflow run publish.yml --ref main -f tag=v0.1.0
+#   gh workflow run publish.yml --ref main -f tag=v0.1.1
 #
 # A release runs from main, not from its tag: the ref is a part of the identity
 # in the signature, and marketplace/index/physis.yaml names one identity for

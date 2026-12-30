@@ -63,9 +63,19 @@ spec:
     include: &id001
     - resourceNames:
       - physis-workbench-{{ .name }}
+    - resourceNames:
+      - physis-workbench-{{ .name }}-physis
+    - resourceNames:
+      - physis-workbench-{{ .name }}-handbook
+    - resourceNames:
+      - physis-workbench-{{ .name }}-lab
   ingresses:
     exclude: []
     include: *id001
   secrets:
     exclude: []
-    include: []
+    include:
+    - resourceNames:
+      - physis-workbench-{{ .name }}-physis-admin-kubeconfig
+    - resourceNames:
+      - physis-workbench-{{ .name }}-physis-caller-kubeconfig

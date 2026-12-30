@@ -28,4 +28,4 @@ cd marketplace/labs/tests && pnpm install && pnpm exec playwright test
 
 1. Укажите версию в `index/physis.yaml` и в `INSTALL.md`: `make check` сравнивает их.
 2. Влейте изменения и отправьте тег.
-3. Выполните `gh workflow run publish.yml --ref main -f tag=v0.1.0`. Этот процесс собирает образы для amd64 и arm64, публикует и подписывает их, каталог и чарты, а программы прикладывает к релизу на GitHub.
+3. Выполните `gh workflow run publish.yml --ref main -f tag=v0.1.1`. Этот процесс собирает образы для amd64 и arm64, публикует и подписывает их, каталог и чарты, а программы прикладывает к релизу на GitHub.

@@ -1,6 +1,6 @@
 name: physis
 ociRef: oci://ghcr.io/kuberoot-dev/physis/catalog
-version: v0.1.0
+version: v0.1.1
 description: Work planned by outcome, budget and carbon over emulated physics, on a Kubernetes API of its own without nodes, with a handbook and browser labs
 homepage: https://github.com/kuberoot-dev/physis
 maintainer: tym83
