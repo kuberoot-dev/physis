@@ -17,8 +17,8 @@
 
 ### Что понадобится
 
-- Cozystack 1.7.0 или новее. Это первый релиз, в котором `cozypkg` умеет подключать репозитории.
-- Чтобы подключить репозиторий, нужны права администратора кластера Cozystack и программа `flux`, которую вызывает `cozypkg`. Как её установить, рассказывает [документация Flux](https://fluxcd.io/flux/installation/#install-the-flux-cli). Чтобы заказать приложение, достаточно доступа к тенанту.
+- Cozystack 1.7.1 или новее. Это первый релиз, в котором `cozypkg` проверяет подпись репозитория.
+- Чтобы подключить репозиторий, нужны права администратора кластера Cozystack и программа `flux`, которую вызывает `cozypkg`. Как её установить, рассказывает [документация Flux](https://fluxcd.io/flux/installation/#install-the-flux-cli). Чтобы заказать приложение, нужен kubeconfig тенанта или роль `super-admin` в нём. Роли `admin` доступны только приложения из состава Cozystack.
 - В квоте тенанта нужны лимиты 1,35 CPU и 2,3 ГиБ памяти для physis и по 0,1 CPU для справочника и упражнений. Запрашивает physis 0,16 CPU и 712 МиБ. Диск ему не нужен, если вы не выбрали класс хранения; с классом хранения он занимает 1 ГиБ.
 - Для текущих данных об энергосетях тенанту нужен доступ в интернет. Если его нет, закажите physis с параметром `gridData: example`.
 
@@ -72,12 +72,19 @@ Available variants:
 Select variant [1]:
 ```
 
-`add` может спросить то же самое о пакетах Cozystack, от которых зависит physis. Манифест ни о чём не спрашивает.
+`cozypkg` 1.8.1 может спросить и о пакетах самой платформы, которые этому каталогу не нужны, например о `cozystack.keycloak`, и по нажатию Enter установит их. Если вы увидели такой вопрос, нажмите Ctrl-C: до последнего ответа ничего не создаётся. С манифестом `Package` вопросов не будет.
 
 Приложения готовы к заказу, когда эта команда выводит четыре строки:
 
 ```bash
 kubectl get applicationdefinitions | grep physis
+```
+
+После этого API-сервер Cozystack перезапускается, чтобы узнать о новых видах объектов; это занимает до трёх минут. Пока он не закончил, заказ может получить ответ `no matches for kind`. Дождитесь окончания:
+
+```bash
+until kubectl api-resources --api-group=apps.cozystack.io 2>/dev/null | grep physis; do sleep 5; done
+kubectl -n cozy-system rollout status deployment/cozystack-api
 ```
 
 ### Тенанту: заказать приложение
@@ -107,10 +114,12 @@ kubectl -n tenant-example wait deployment/physis-demo --for=condition=Available 
 С вашего компьютера, через кластер Cozystack:
 
 ```bash
-kubectl -n tenant-example get secret physis-demo-admin-kubeconfig -o jsonpath='{.data.admin\.svc}' \
+kubectl -n tenant-example get tenantsecret physis-demo-admin-kubeconfig -o jsonpath='{.data.admin\.svc}' \
   | base64 -d | sed 's#server: .*#server: https://127.0.0.1:6443#' >physis.conf
 kubectl -n tenant-example port-forward service/physis-demo 6443:6443
 ```
+
+Чтобы перенаправить порт, здесь и дальше нужны права администратора платформы: ролям тенанта это не разрешено.
 
 В другом терминале:
 
