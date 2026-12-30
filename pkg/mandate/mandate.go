@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -168,6 +169,11 @@ func (m *Mandate) Admit(now time.Time, zone string, joules, eur, gco2 float64, s
 	}
 	if m.JoulesPerDay > 0 && spent.Joules+joules > m.JoulesPerDay {
 		return Verdict{Reason: fmt.Sprintf("daily energy budget: %.0f J spent, %.0f J asked, %.0f J delegated", spent.Joules, joules, m.JoulesPerDay)}
+	}
+	// An unknown price (NaN) is not a free one: a zone that publishes none
+	// cannot be paid from a budget in money.
+	if m.EURPerDay > 0 && math.IsNaN(eur) {
+		return Verdict{Reason: fmt.Sprintf("the budget is in money, and zone %s has no price", zone)}
 	}
 	if m.EURPerDay > 0 && spent.EUR+eur > m.EURPerDay {
 		return Verdict{Reason: "daily money budget exhausted"}

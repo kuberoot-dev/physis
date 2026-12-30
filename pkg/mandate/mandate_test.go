@@ -3,6 +3,7 @@ package mandate
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -89,5 +90,24 @@ func TestDelegatesAreSigned(t *testing.T) {
 	}
 	if ok, _ := m.Delegated(agent.Public().(ed25519.PublicKey), "physis:someone", now); !ok {
 		t.Fatal("a listed delegate was refused")
+	}
+}
+
+// A budget in money does not pay for work in a zone whose price nobody knows.
+func TestMoneyBudgetNeedsAPrice(t *testing.T) {
+	now := time.Now()
+	m := Mandate{NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), Autonomy: Directed, EURPerDay: 1}
+	if v := m.Admit(now, "GB", 10, math.NaN(), 1, Spent{}); v.Allowed {
+		t.Error("a plan without a price was admitted under a budget in money")
+	}
+	if v := m.Admit(now, "FR", 10, 0.5, 1, Spent{EUR: 0.4}); !v.Allowed {
+		t.Errorf("a plan within the budget was refused: %s", v.Reason)
+	}
+	if v := m.Admit(now, "FR", 10, 0.5, 1, Spent{EUR: 0.6}); v.Allowed {
+		t.Error("a plan above what is left of the budget was admitted")
+	}
+	m.EURPerDay = 0
+	if v := m.Admit(now, "GB", 10, math.NaN(), 1, Spent{}); !v.Allowed {
+		t.Errorf("without a budget in money the price does not matter: %s", v.Reason)
 	}
 }

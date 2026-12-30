@@ -21,7 +21,9 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,7 +45,7 @@ import (
 var (
 	kubeconfig  = flag.String("kubeconfig", "", "kubeconfig (empty: in-cluster)")
 	learnPath   = flag.String("learn", "/etc/physis/learn.json", "calibration (learn.Store JSON)")
-	gridDir     = flag.String("grid-dir", "", "use recorded grid CSVs instead of live data")
+	gridDir     = flag.String("grid-dir", "", "read grid CSVs from this directory, again every minute, instead of fetching live data (cmd/physis-grid keeps one)")
 	staleAfter  = flag.Duration("stale-after", 30*time.Second, "an agent silent this long is considered gone")
 	claimGrace  = flag.Duration("claim-grace", 2*time.Minute, "a plan not claimed this long after its start is planned again")
 	interval    = flag.Duration("interval", 2*time.Second, "reconcile interval")
@@ -82,22 +84,27 @@ func main() {
 	s := &scheduler{c: c, store: store, seen: map[string]bool{}, limit: newRateLimiter(*rateLimit, *rateWindow)}
 	// Without grid data there is nothing to plan with: retry with backoff
 	// instead of exiting, the provider may be rate-limiting.
-	for wait := 10 * time.Second; ; wait = min(2*wait, 10*time.Minute) {
+	ctx := context.Background()
+	wait, longest, refresh := 10*time.Second, 10*time.Minute, 30*time.Minute
+	if *gridDir != "" { // a directory costs nobody anything to read
+		wait, longest, refresh = 2*time.Second, 2*time.Second, time.Minute
+	}
+	for ; ; wait = min(2*wait, longest) {
 		err := s.refreshGrid()
 		if err == nil {
 			break
 		}
 		log.Printf("grid: %v; retrying in %s", err, wait)
+		s.sayWaiting(ctx, err)
 		time.Sleep(wait)
 	}
 	go func() {
-		for range time.Tick(30 * time.Minute) {
+		for range time.Tick(refresh) {
 			if err := s.refreshGrid(); err != nil {
 				log.Printf("grid refresh: %v (keeping the previous data)", err)
 			}
 		}
 	}()
-	ctx := context.Background()
 	go s.runMailbox(ctx)
 	// The level's Lease is renewed on its own clock: a reconcile pass on a
 	// busy or CPU-limited scheduler can outlast the staleness window, and the
@@ -120,7 +127,7 @@ func (s *scheduler) refreshGrid() error {
 	var p *grid.Provider
 	var err error
 	if *gridDir != "" {
-		p, err = grid.LoadDir(*gridDir, []string{"DE", "FR", "PL", "GB"})
+		p, err = grid.LoadPresent(*gridDir, []string{"DE", "FR", "PL", "GB"}, time.Now())
 	} else {
 		p, err = grid.CachedLive(&http.Client{Timeout: 2 * time.Minute}, grid.DefaultZones, time.Now().UTC(), *gridCache, 30*time.Minute)
 	}
@@ -128,10 +135,29 @@ func (s *scheduler) refreshGrid() error {
 		return err
 	}
 	s.mu.Lock()
+	known := s.grid != nil && slices.Equal(s.grid.Names(), p.Names())
 	s.grid = p
 	s.mu.Unlock()
-	log.Printf("grid data loaded for %v", p.Names())
+	if *gridDir == "" || !known {
+		log.Printf("grid data loaded for %v %s", p.Names(), p.Source)
+	}
 	return nil
+}
+
+// sayWaiting tells whoever submitted a problem why it is not planned yet. The
+// phase stays empty: the problem is still new to admission and its rate.
+func (s *scheduler) sayWaiting(ctx context.Context, why error) {
+	probs, err := s.c.ListProblems(ctx)
+	if err != nil {
+		return
+	}
+	msg := "waiting for grid data: " + strings.ReplaceAll(why.Error(), "\n", "; ")
+	for _, p := range probs {
+		if p.Status.Phase == "" && p.Status.Message != msg {
+			p.Status.Message = msg
+			s.update(ctx, p)
+		}
+	}
 }
 
 // later returns the current time, or t if the clock reads earlier. Each
@@ -200,18 +226,11 @@ func (s *scheduler) reconcile(ctx context.Context) error {
 	// Queue per substrate: work planned or running there ends no earlier
 	// than its predicted finish.
 	reserved := map[string][]plan.Interval{}
-	spent := map[string]mandate.Spent{}
-	day := now.Truncate(24 * time.Hour)
+	spent := spentToday(probs, now)
 	for _, p := range probs {
 		st := p.Status
 		if st.Plan != nil && (st.Phase == v1.PhasePlanned || st.Phase == v1.PhaseRunning) && !p.Spec.DryRun {
 			reserved[st.Plan.Substrate] = append(reserved[st.Plan.Substrate], plan.Interval{From: st.Plan.Start, To: st.Plan.Finish()})
-		}
-		if st.Phase == v1.PhaseSucceeded && st.Result != nil && st.ClaimedAt != nil && !st.ClaimedAt.Before(day) {
-			sp := spent[p.Meta.Namespace]
-			sp.Joules += st.Result.DeviceJoules
-			sp.GCO2 += st.Result.GCO2
-			spent[p.Meta.Namespace] = sp
 		}
 		s.learnFrom(p)
 	}
@@ -285,6 +304,25 @@ func (s *scheduler) reconcile(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// spentToday adds up what the work of each namespace cost since midnight UTC;
+// mandates cap it.
+func spentToday(probs []*kube.Problem, now time.Time) map[string]mandate.Spent {
+	day := now.Truncate(24 * time.Hour)
+	spent := map[string]mandate.Spent{}
+	for _, p := range probs {
+		st := p.Status
+		if st.Phase != v1.PhaseSucceeded || st.Result == nil || st.ClaimedAt == nil || st.ClaimedAt.Before(day) {
+			continue
+		}
+		sp := spent[p.Meta.Namespace]
+		sp.Joules += st.Result.DeviceJoules
+		sp.EUR += st.Result.EUR
+		sp.GCO2 += st.Result.GCO2
+		spent[p.Meta.Namespace] = sp
+	}
+	return spent
 }
 
 func (s *scheduler) learnFrom(p *kube.Problem) {

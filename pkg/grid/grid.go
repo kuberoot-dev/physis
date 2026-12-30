@@ -91,6 +91,9 @@ func (s *Series) PriceAt(from time.Time, d time.Duration) float64 {
 // Provider gives the scheduler forecasts and the evaluator actuals.
 type Provider struct {
 	Zones map[string]*Series
+	// Source says where the series come from, when it is known: SourceLive
+	// or SourceExample. Receipts repeat it.
+	Source string
 }
 
 func (p *Provider) Zone(z string) (*Series, error) {

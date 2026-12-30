@@ -59,6 +59,8 @@ var (
 	stateDir     = flag.String("state", "/state", "directory for the signing key and the outbox")
 	code         = flag.String("code", "physis-agent/dev", "build identifier written into receipts")
 	gridCache    = flag.String("grid-cache", "", "directory caching live grid data (30 min)")
+	gridDir      = flag.String("grid-dir", "", "read the zone's grid CSV from this directory instead of fetching live data (cmd/physis-grid keeps one)")
+	interval     = flag.Duration("interval", time.Second, "how often to send a heartbeat and look for planned work; well under the scheduler's -stale-after")
 	keySecret    = flag.String("key-secret", "", "Secret in the agent's namespace that keeps the signing key across restarts (empty: the state directory only)")
 	namespace    = flag.String("namespace", os.Getenv("POD_NAMESPACE"), "namespace of the key Secret")
 	deviceCmd    = flag.String("device", "", "a device core to compute and sign (physis-device, e.g. under wasmtime), spoken to over its stdin/stdout; the agent then only does the networking")
@@ -78,6 +80,7 @@ type agent struct {
 	outbox  []pending
 	local   *learn.Store // the agent's own results: the local level of planning
 	grid    *grid.Series
+	gridSrc string // where grid comes from, when -grid-dir says so
 	best    map[string]float64
 	cut     time.Time // simulated partition: no API calls before this
 	// endpoints of the identity, published with every heartbeat.
@@ -182,7 +185,7 @@ func main() {
 	go a.refreshGrid()
 	for {
 		a.tick(ctx)
-		time.Sleep(time.Second)
+		time.Sleep(*interval)
 	}
 }
 
@@ -239,7 +242,22 @@ func (a *agent) loadBestFound() {
 	}
 }
 
+// readGridDir takes the zone's series from -grid-dir.
+func (a *agent) readGridDir() error {
+	p, err := grid.LoadPresent(*gridDir, []string{*zone}, time.Now())
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	a.grid, a.gridSrc = p.Zones[*zone], p.Source
+	a.mu.Unlock()
+	return nil
+}
+
 func (a *agent) refreshGrid() {
+	if *gridDir != "" {
+		return // read when a run is charged (execute)
+	}
 	for {
 		p, err := grid.CachedLive(&http.Client{Timeout: 2 * time.Minute}, zoneSource(*zone), time.Now().UTC(), *gridCache, 30*time.Minute)
 		if err == nil {
@@ -443,8 +461,16 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 		r.DataDigest = p.Spec.Data.Digest
 	}
 	bindWorkload(&r, p, wl)
+	if *gridDir != "" {
+		// The data of the run, not of up to a minute ago: a plan may be the
+		// first one made with a zone that had no data until now.
+		if err := a.readGridDir(); err != nil {
+			log.Printf("grid: %v", err)
+		}
+	}
 	a.mu.Lock()
 	if s := a.grid; s != nil {
+		r.GridSource = a.gridSrc
 		d := time.Duration(res.Device.Seconds * float64(time.Second))
 		r.CI = s.CarbonActual(started, d)
 		r.GCO2 = res.Device.Joules / 3.6e6 * r.CI
@@ -454,7 +480,7 @@ func (a *agent) execute(ctx context.Context, p *kube.Problem) {
 	}
 	a.signer.Sign(&r)
 	pend := pending{Namespace: p.Meta.Namespace, Problem: p.Meta.Name, Receipt: r,
-		Result: v1.Result{Quality: res.Quality, Value: res.Value, ResultDigest: res.ResultDigest, Receipt: receiptName(p.Meta.Name, r.Seq), DeviceJoules: res.Device.Joules, GCO2: r.GCO2, Effort: effortIfChanged(effort, pl.Effort)}}
+		Result: v1.Result{Quality: res.Quality, Value: res.Value, ResultDigest: res.ResultDigest, Receipt: receiptName(p.Meta.Name, r.Seq), DeviceJoules: res.Device.Joules, GCO2: r.GCO2, EUR: r.EUR, Effort: effortIfChanged(effort, pl.Effort)}}
 	if moved != nil {
 		pend.Result.MoveBytes, pend.Result.MoveSeconds, pend.Result.MoveVia, pend.Result.MoveLink = moved.Bytes, moved.Seconds, moved.Via, moved.Link
 	}

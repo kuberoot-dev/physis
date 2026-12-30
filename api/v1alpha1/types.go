@@ -320,6 +320,7 @@ type Result struct {
 	Receipt      string  `json:"receipt"`
 	DeviceJoules float64 `json:"deviceJoules"`
 	GCO2         float64 `json:"gco2"`
+	EUR          float64 `json:"eur,omitempty"`
 	// Effort is set when the agent ran another effort than planned (the
 	// local level of planning raised it).
 	Effort string `json:"effort,omitempty"`

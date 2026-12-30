@@ -6,7 +6,9 @@
 //	    makes an Ed25519 key and prints its public key (hex) and its
 //	    identity address (physis:...).
 //	physis-submit mandate -key anna.key -principal anna -namespace team-a \
-//	    -name anna [-delegate physis:...[=name]]... [-valid 168h] [-kubeconfig k]
+//	    -name anna [-delegate physis:...[=name]]... [-valid 168h] [-zones FR,DE] \
+//	    [-joules-per-day n] [-eur-per-day n] [-gco2-per-day n] \
+//	    [-autonomy manual|augmented|directed] [-approve-above joules] [-kubeconfig k]
 //	    signs a mandate; with -kubeconfig it is created (or replaced) in the
 //	    namespace, otherwise printed as JSON.
 //	physis-submit sign -key bot.key -f problem.yaml [-kubeconfig k]
@@ -119,6 +121,11 @@ func makeMandate(args []string) error {
 	name := fs.String("name", "", "the Mandate object's name (default: the principal)")
 	valid := fs.Duration("valid", 7*24*time.Hour, "how long the mandate holds")
 	autonomy := fs.String("autonomy", string(mandate.Directed), "manual, augmented or directed")
+	zones := fs.String("zones", "", "the zones work may run in, separated by commas (empty: any)")
+	joules := fs.Float64("joules-per-day", 0, "daily budget of energy, J (0: no cap)")
+	eur := fs.Float64("eur-per-day", 0, "daily budget of money, EUR (0: no cap)")
+	gco2 := fs.Float64("gco2-per-day", 0, "daily budget of emissions, gCO2e (0: no cap)")
+	approve := fs.Float64("approve-above", 0, "with -autonomy augmented: plans above this many joules wait for a person")
 	kubeconfig := fs.String("kubeconfig", "", "create the mandate in this cluster (empty: print it)")
 	var ds delegates
 	fs.Var(&ds, "delegate", "a delegate's identity, physis:...[=name] (repeatable)")
@@ -135,7 +142,10 @@ func makeMandate(args []string) error {
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	m := mandate.Mandate{Principal: *principal, Namespace: *ns, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(*valid),
-		Autonomy: mandate.Autonomy(*autonomy), Delegates: ds}
+		Autonomy: mandate.Autonomy(*autonomy), Delegates: ds, JoulesPerDay: *joules, EURPerDay: *eur, GCO2PerDay: *gco2, ApproveAbove: *approve}
+	if *zones != "" {
+		m.Zones = strings.Split(*zones, ",")
+	}
 	m.Sign(k)
 	o := &kube.Object[mandate.Mandate, struct{}]{Meta: metav1.ObjectMeta{Name: *name, Namespace: *ns}, Spec: m}
 	u, err := kube.Encode("Mandate", o)
