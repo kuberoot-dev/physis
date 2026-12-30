@@ -192,7 +192,7 @@ With [kind](https://kind.sigs.k8s.io) or any other local cluster, the commands o
 kind create cluster --name physis
 ```
 
-`physis-submit` makes keys, signs mandates and work, and checks receipts. `physis-conformance` tests an installation, and `physis-mcp` offers the API to AI agents as tools. They are single files:
+`physis-submit` makes keys, signs mandates and work, and checks receipts. `physis-conformance` tests an installation whose zones all have grid data, and `physis-mcp` offers the API to AI agents as tools. They are single files:
 
 ```bash
 curl -fsSLO https://github.com/kuberoot-dev/physis/releases/download/v0.1.0/physis-linux-amd64.tar.gz

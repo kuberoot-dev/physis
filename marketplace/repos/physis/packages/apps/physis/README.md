@@ -97,7 +97,7 @@ The order makes two kubeconfigs. The one in `<name>-admin-kubeconfig` is for peo
 
 2. Add yourself to the application's `principals`, with your name and your public key. The pod restarts to read them.
 
-3. Sign a mandate with the administrator's kubeconfig. This one lets the bot use 100 J a day, in GB only:
+3. Create the namespace `agents`, and sign a mandate with the administrator's kubeconfig. This one lets the bot use 100 J a day, in GB only:
 
    ```bash
    physis-submit mandate -kubeconfig admin.conf -key anna.key -principal anna \
@@ -105,7 +105,24 @@ The order makes two kubeconfigs. The one in `<name>-admin-kubeconfig` is for peo
      -joules-per-day 100 -zones GB
    ```
 
-4. The bot signs its work with its own key and the caller's kubeconfig. The Problem names the mandate in `spec.mandate`.
+4. The bot signs its work with its own key and the caller's kubeconfig. The Problem names the mandate, and has a `requestID` of its own and a `policy`:
+
+   ```json
+   {
+     "apiVersion": "physis.kuberoot.dev/v1alpha1",
+     "kind": "Problem",
+     "metadata": {"name": "route", "namespace": "agents"},
+     "spec": {
+       "class": "maxcut",
+       "instance": {"random": {"n": 20, "p": 0.5, "seed": 7}},
+       "quality": 0.95,
+       "policy": "min-carbon",
+       "deadlineSeconds": 3600,
+       "mandate": "daily",
+       "requestID": "route-1"
+     }
+   }
+   ```
 
    ```bash
    physis-submit sign -kubeconfig caller.conf -key bot.key -f problem.json
