@@ -212,7 +212,7 @@ On macOS take `physis-darwin-arm64.tar.gz`, or `physis-darwin-amd64.tar.gz` for 
 
 ```console
 $ kubectl -n tenant-example get events --field-selector reason=FailedCreate
-... is forbidden: exceeded quota: tenant-quota, requested: limits.cpu=1350m, used: limits.cpu=14950m, limited: limits.cpu=16
+... is forbidden: exceeded quota: tenant-quota, requested: limits.cpu=1350m, used: limits.cpu=15810m, limited: limits.cpu=16
 ```
 
 Free some of the quota or ask the administrator for more.
