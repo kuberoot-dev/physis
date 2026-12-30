@@ -38,3 +38,5 @@ figcaption { margin-bottom: .5rem; }
 .bars { display: flex; align-items: flex-end; gap: 2px; height: 8rem; }
 .bars span { flex: 1; background: var(--bar); border-radius: 2px 2px 0 0; }
 .hours { display: flex; justify-content: space-between; color: var(--dim); font-size: .875rem; }
+code { overflow-wrap: anywhere; }
+button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: 600; }

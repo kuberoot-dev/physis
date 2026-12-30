@@ -159,6 +159,9 @@ test("a mandate for an agent", async ({ page }) => {
 for (const lab of ["", ...LABS.map((l) => `${l}.html`)]) {
   test(`the page /labs/${lab} fits its width`, async ({ page }) => {
     await page.goto(`/labs/${lab}`);
+    if (lab) await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
+    // The answers are the widest part of the labs that have one.
+    if (await page.locator("#run").count()) await page.locator("#run").click();
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(wide).toBeLessThanOrEqual(0);
   });

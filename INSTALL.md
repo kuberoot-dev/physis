@@ -16,7 +16,7 @@
 ### What you need
 
 - Cozystack 1.7.0 or later, the first release whose `cozypkg` can connect a repository.
-- For connecting it, administrator access to the Cozystack cluster. For ordering, access to a tenant.
+- For connecting it, administrator access to the Cozystack cluster, and the command `flux`, which `cozypkg` calls. The [Flux documentation](https://fluxcd.io/flux/installation/#install-the-flux-cli) says how to install it. For ordering, access to a tenant.
 - In the tenant's quota, limits of 1.6 CPU and 2.3 GiB of memory for physis, and 0.1 CPU for each of the handbook and the labs. physis requests 0.16 CPU and 712 MiB. It takes no disk, unless you choose a storage class; then it takes 1 GiB.
 - Access to the internet from the tenant for live grid data. Without it, order physis with `gridData: example`.
 
@@ -46,10 +46,22 @@ sudo install cozypkg /usr/local/bin/
 
 ```bash
 cozypkg tap oci://ghcr.io/kuberoot-dev/physis/catalog:v0.1.0
-cozypkg add physis.apps
 ```
 
-`tap` registers the repository. `add` puts its applications into the catalog, and asks which variant to take. There is one, so press Enter:
+This registers the repository and installs nothing. To put its applications into the catalog, create a `Package`:
+
+```bash
+kubectl apply -f - <<'EOF'
+apiVersion: cozystack.io/v1alpha1
+kind: Package
+metadata:
+  name: physis.apps
+spec:
+  variant: default
+EOF
+```
+
+`cozypkg add physis.apps` creates the same `Package` and asks for the variant in the terminal. physis has one, so press Enter:
 
 ```
 PackageSource: physis.apps
@@ -58,16 +70,7 @@ Available variants:
 Select variant [1]:
 ```
 
-Without a terminal, this manifest does the same as `add`:
-
-```yaml
-apiVersion: cozystack.io/v1alpha1
-kind: Package
-metadata:
-  name: physis.apps
-spec:
-  variant: default
-```
+`add` can ask the same about packages of Cozystack that physis depends on. The manifest asks nothing.
 
 The applications are there when this lists four:
 

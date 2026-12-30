@@ -17,9 +17,9 @@ start("forgery", (ask) => {
     for (const b of document.querySelectorAll("[data-kind]")) b.setAttribute("aria-pressed", String(b.dataset.kind === String(i)));
     $("#chain").replaceChildren(
       element("p", {}, "Published key: ", element("code", {}, at.key)),
-      table([{ n: "No." }, "Problem", "Started", { n: "Energy" }, ""], at.receipts.map((r) => [
-        { n: r.seq }, r.problem, clock(r.started), number(r.deviceJoules, "J"),
+      table(["", "Problem", "Started", { n: "Energy" }], at.receipts.map((r) => [
         element("button", { type: "button", onclick: () => choose(r) }, `Open receipt ${r.seq}`),
+        r.problem, clock(r.started), number(r.deviceJoules, "J"),
       ])));
     $("#chain-says").textContent = "";
     choose(at.receipts[0]);
