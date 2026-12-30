@@ -17,8 +17,8 @@
 
 ### What you need
 
-- Cozystack 1.7.0 or later, the first release whose `cozypkg` can connect a repository.
-- For connecting it, administrator access to the Cozystack cluster, and the command `flux`, which `cozypkg` calls. The [Flux documentation](https://fluxcd.io/flux/installation/#install-the-flux-cli) says how to install it. For ordering, access to a tenant.
+- Cozystack 1.7.1 or later, the first release whose `cozypkg` checks the signature of a repository.
+- For connecting it, administrator access to the Cozystack cluster, and the command `flux`, which `cozypkg` calls. The [Flux documentation](https://fluxcd.io/flux/installation/#install-the-flux-cli) says how to install it. For ordering, the kubeconfig of a tenant or the role `super-admin` in it. The role `admin` covers only the applications that come with Cozystack.
 - In the tenant's quota, limits of 1.35 CPU and 2.3 GiB of memory for physis, and 0.1 CPU for each of the handbook and the labs. physis requests 0.16 CPU and 712 MiB. It takes no disk, unless you choose a storage class; then it takes 1 GiB.
 - Access to the internet from the tenant for live grid data. Without it, order physis with `gridData: example`.
 
@@ -72,12 +72,19 @@ Available variants:
 Select variant [1]:
 ```
 
-`add` can ask the same about packages of Cozystack that physis depends on. The manifest asks nothing.
+`cozypkg` 1.8.1 can also ask about packages of the platform itself that this catalog does not need, such as `cozystack.keycloak`, and Enter installs them. If you see such a question, press Ctrl-C: nothing is created before the last answer. The manifest of the `Package` asks nothing.
 
 The applications are there when this lists four:
 
 ```bash
 kubectl get applicationdefinitions | grep physis
+```
+
+The API server of Cozystack then restarts to learn the new kinds, which takes up to three minutes. Until it is done, an order can fail with `no matches for kind`. Wait for it:
+
+```bash
+until kubectl api-resources --api-group=apps.cozystack.io 2>/dev/null | grep physis; do sleep 5; done
+kubectl -n cozy-system rollout status deployment/cozystack-api
 ```
 
 ### Tenant: order it
@@ -107,10 +114,12 @@ kubectl -n tenant-example wait deployment/physis-demo --for=condition=Available 
 From your computer, through the Cozystack cluster:
 
 ```bash
-kubectl -n tenant-example get secret physis-demo-admin-kubeconfig -o jsonpath='{.data.admin\.svc}' \
+kubectl -n tenant-example get tenantsecret physis-demo-admin-kubeconfig -o jsonpath='{.data.admin\.svc}' \
   | base64 -d | sed 's#server: .*#server: https://127.0.0.1:6443#' >physis.conf
 kubectl -n tenant-example port-forward service/physis-demo 6443:6443
 ```
+
+Forwarding a port, here and below, takes the rights of a platform administrator: the roles of a tenant do not include it.
 
 In another terminal:
 
