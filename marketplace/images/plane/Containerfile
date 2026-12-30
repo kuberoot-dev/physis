@@ -1,0 +1,31 @@
+# What the pod of the application physis runs apart from its store and the
+# controller manager, which are upstream images: the programs of physis and
+# the generic control plane of KEP-4080 (docs/generic-control-plane.md).
+# Built from the root of the repository:
+#   docker build -f marketplace/images/plane/Containerfile .
+ARG KUBEROOT=81a9909d083d5022ed78a7dcbc19b1acce1479bd
+
+FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS apiserver
+ARG KUBEROOT TARGETARCH
+RUN git init -q /kuberoot && cd /kuberoot \
+ && git fetch -q --depth 1 https://github.com/kuberoot-dev/kuberoot "$KUBEROOT" && git checkout -q FETCH_HEAD \
+ && WORK=/work KUBEROOT_OUT=/out scripts/build-generic-apiserver.sh "${TARGETARCH:-amd64}" \
+ && mv "/out/${TARGETARCH:-amd64}/kuberoot-apiserver" /kuberoot-apiserver
+
+FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS physis
+ARG TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN mkdir /out && CGO_ENABLED=0 GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags "-s -w" -o /out/ \
+    ./cmd/physis-bootstrap ./cmd/physis-grid ./cmd/physis-fleet ./cmd/physis-agent ./cmd/physis-scheduler \
+    ./cmd/physis-submit ./cmd/physis-mcp ./cmd/physis-conformance
+
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+COPY --from=apiserver /kuberoot-apiserver /usr/local/bin/
+COPY --from=physis /out/ /usr/local/bin/
+COPY results/learn.json results/best-found.json hack/fleet.tsv /usr/share/physis/
+COPY deploy/crds.yaml deploy/rbac.yaml deploy/links.yaml deploy/own-plane.yaml /usr/share/physis/manifests/
+COPY LICENSE /usr/share/physis/
+USER nonroot

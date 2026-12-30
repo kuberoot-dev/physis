@@ -1,0 +1,43 @@
+# What this repository shows in the Cozystack catalog. tools/gen-appdefs.py
+# makes cozyrds/ from it, from values.schema.json and from the logo of each
+# chart; the order of the form's fields is the order in the schema.
+packageSource: physis.apps
+variant: default
+artifactNamespace: cozy-system
+category: Infrastructure Research
+
+apps:
+  - component: physis
+    secrets: [admin-kubeconfig, caller-kubeconfig]
+    kind: Physis
+    singular: physis
+    plural: physis
+    pluralName: physises
+    description: Work planned by outcome, budget and carbon over emulated physics, on a Kubernetes API without nodes
+    tags: [physis, scheduler, carbon, research]
+    weight: 10
+  - component: physis-handbook
+    kind: PhysisHandbook
+    singular: physis Handbook
+    plural: physis Handbooks
+    pluralName: physishandbooks
+    description: The physis handbook with its principles, conformance suite and limitations
+    tags: [physis, documentation]
+    weight: 20
+  - component: physis-lab
+    kind: PhysisLab
+    singular: physis Lab
+    plural: physis Labs
+    pluralName: physislabs
+    description: Browser exercises with the physis planner, solvers, receipts and mandates
+    tags: [physis, education, workshop]
+    weight: 30
+  - component: physis-workbench
+    makesReleases: true
+    kind: PhysisWorkbench
+    singular: physis Workbench
+    plural: physis Workbenches
+    pluralName: physisworkbenches
+    description: physis, its handbook and its labs installed as one application
+    tags: [physis, environment, education]
+    weight: 40

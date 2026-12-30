@@ -1,0 +1,8 @@
+apiVersion: v2
+name: physis-handbook
+description: "The physis handbook: design, principles, conformance, limitations"
+type: application
+version: 0.1.0
+icon: /logos/physis-handbook.svg
+dependencies:
+  - {name: physis-web, version: 0.1.0, repository: ""}

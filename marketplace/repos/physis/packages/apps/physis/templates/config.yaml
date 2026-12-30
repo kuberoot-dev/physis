@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "physis.labels" . | nindent 4 }}
+data:
+  {{- $keys := dict }}
+  {{- range .Values.principals }}{{ $_ := set $keys .name .publicKey }}{{ end }}
+  principals.json: {{ $keys | toJson | quote }}
+  {{- with .Values.substrates }}
+  fleet.tsv: |
+    # name	physics	zone	operator	jurisdiction	slots
+    {{- range . }}
+    {{ list .name .physics .zone (.operator | default "tenant") (.jurisdiction | default "EU") (.slots | default 1 | int | toString) | join "\t" }}
+    {{- end }}
+  {{- end }}

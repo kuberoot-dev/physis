@@ -1,0 +1,217 @@
+{{- $image := .Files.Get "images/plane.tag" | trim | quote }}
+{{- $kine := .Files.Get "images/kine.ref" | trim | quote }}
+{{- $manager := .Files.Get "images/kube-controller-manager.ref" | trim | quote }}
+{{- $lasting := ne .Values.storageClass "" }}
+{{- $secure := include "physis.restricted" . }}
+{{- if $lasting }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "physis.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.storageClass | quote }}
+  resources:
+    requests: {storage: {{ .Values.storageSize }}}
+---
+{{- end }}
+# One pod holds all: the store, an API server without nodes, pods or services,
+# the controllers that clean up namespaces and owned objects, the scheduler, the
+# grid data, and the agents. The agents reach the API as any other client does.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "physis.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate} # the store has one writer
+  selector:
+    matchLabels: {{- include "physis.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "physis.selector" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: kine
+          image: {{ $kine }}
+          restartPolicy: Always
+          command: [kine]
+          args:
+            - --endpoint=sqlite:///var/lib/kine/state.db?_journal=WAL&_synchronous={{ $lasting | ternary "FULL" "NORMAL" }}&cache=shared&_busy_timeout=30000&_txlock=immediate
+            - --listen-address=unix:///run/kine/kine.sock
+            - --metrics-bind-address=0
+            - --compact-min-retain=100
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          securityContext: {{- $secure | nindent 12 }}
+          volumeMounts:
+            - {name: lasting, mountPath: /var/lib/kine, subPath: kine}
+            - {name: run, mountPath: /run/kine}
+            - {name: tmp, mountPath: /tmp}
+        - name: apiserver
+          image: {{ $image }}
+          restartPolicy: Always
+          command: [kuberoot-apiserver]
+          args:
+            - --etcd-servers=unix:///run/kine/kine.sock
+            - --secure-port=6443
+            - --cert-dir=/tmp/certs
+            - --client-ca-file=/pki/ca.crt
+            - --tls-cert-file=/pki/server.crt
+            - --tls-private-key-file=/pki/server.key
+            - --token-auth-file=/parts/tokens.csv
+            - --service-account-issuer=https://kubernetes.default.svc.cluster.local
+            - --service-account-key-file=/pki/sa.key
+            - --service-account-signing-key-file=/pki/sa.key
+            - --authorization-mode=RBAC
+          env:
+            - {name: GOMEMLIMIT, value: 400MiB}
+          ports:
+            - {name: https, containerPort: 6443}
+          startupProbe:
+            httpGet: {path: /readyz, port: https, scheme: HTTPS}
+            periodSeconds: 2
+            failureThreshold: 90
+          readinessProbe:
+            httpGet: {path: /readyz, port: https, scheme: HTTPS}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /livez, port: https, scheme: HTTPS}
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext: {{- $secure | nindent 12 }}
+          volumeMounts:
+            - {name: pki, mountPath: /pki, readOnly: true}
+            - {name: parts, mountPath: /parts, readOnly: true}
+            - {name: run, mountPath: /run/kine}
+            - {name: tmp, mountPath: /tmp}
+        - name: bootstrap
+          image: {{ $image }}
+          command: [physis-bootstrap]
+          args:
+            - -kubeconfig=/parts/bootstrap.conf
+            - -principals=/config/principals.json
+            - /usr/share/physis/manifests/crds.yaml
+            - /usr/share/physis/manifests/rbac.yaml
+            - /usr/share/physis/manifests/links.yaml
+            - /usr/share/physis/manifests/own-plane.yaml
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 128Mi}
+          securityContext: {{- $secure | nindent 12 }}
+          volumeMounts:
+            - {name: parts, mountPath: /parts, readOnly: true}
+            - {name: config, mountPath: /config, readOnly: true}
+      containers:
+        - name: agents
+          image: {{ $image }}
+          command: [physis-fleet]
+          args:
+            - -fleet={{ if .Values.substrates }}/config{{ else }}/usr/share/physis{{ end }}/fleet.tsv
+            - -best-found=/usr/share/physis/best-found.json
+            - -data=/data
+            - -state=/state
+            - -kubeconfig=/parts/agent.conf
+            - -listen=:8081
+            - --
+            - -kubeconfig=/parts/agent.conf
+            - -namespace=physis-system
+            - -grid-dir=/grid
+            - -interval=3s
+            - -code={{ .Files.Get "images/plane.tag" | trim }}
+          env:
+            - {name: GOMAXPROCS, value: "2"}
+            - {name: GOGC, value: "50"}
+          ports:
+            - {name: ready, containerPort: 8081}
+          readinessProbe:
+            httpGet: {path: /readyz, port: ready}
+            periodSeconds: 3
+            timeoutSeconds: 3
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {cpu: 400m, memory: 1536Mi}
+          securityContext: {{- $secure | nindent 12 }}
+          volumeMounts:
+            - {name: parts, mountPath: /parts, readOnly: true}
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: data, mountPath: /data}
+            - {name: grid, mountPath: /grid, readOnly: true}
+            - {name: lasting, mountPath: /state, subPath: agents}
+        - name: scheduler
+          image: {{ $image }}
+          command: [physis-scheduler]
+          args: [-kubeconfig=/parts/scheduler.conf, -learn=/usr/share/physis/learn.json, -grid-dir=/grid]
+          resources:
+            requests: {cpu: 20m, memory: 48Mi}
+            limits: {cpu: 150m, memory: 256Mi}
+          securityContext: {{- $secure | nindent 12 }}
+          volumeMounts:
+            - {name: parts, mountPath: /parts, readOnly: true}
+            - {name: grid, mountPath: /grid, readOnly: true}
+        - name: grid
+          image: {{ $image }}
+          command: [physis-grid]
+          args: [-dir=/grid, -source={{ .Values.gridData }}]
+          resources:
+            requests: {cpu: 5m, memory: 24Mi}
+            limits: {cpu: 50m, memory: 96Mi}
+          securityContext: {{- $secure | nindent 12 }}
+          volumeMounts:
+            - {name: grid, mountPath: /grid}
+        - name: controller-manager
+          image: {{ $manager }}
+          command: [kube-controller-manager]
+          args:
+            - --kubeconfig=/parts/controller-manager.conf
+            - --authentication-kubeconfig=/parts/controller-manager.conf
+            - --authorization-kubeconfig=/parts/controller-manager.conf
+            - --root-ca-file=/pki/ca.crt
+            - --service-account-private-key-file=/pki/sa.key
+            - --use-service-account-credentials=true
+            - --controllers=garbagecollector,namespace,serviceaccount,serviceaccount-token,root-ca-cert-publisher,clusterrole-aggregation
+            - --leader-elect=false
+            - --cert-dir=/tmp/certs
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {cpu: 100m, memory: 192Mi}
+          securityContext: {{- $secure | nindent 12 }}
+          volumeMounts:
+            - {name: pki, mountPath: /pki, readOnly: true}
+            - {name: parts, mountPath: /parts, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: pki
+          secret: {secretName: {{ .Release.Name }}-pki, defaultMode: 0440}
+        - name: parts
+          secret: {secretName: {{ .Release.Name }}-parts, defaultMode: 0440}
+        - name: config
+          configMap: {name: {{ .Release.Name }}}
+        - {name: run, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+        - {name: data, emptyDir: {}}
+        - {name: grid, emptyDir: {}}
+        - name: lasting
+          {{- if $lasting }}
+          persistentVolumeClaim: {claimName: {{ .Release.Name }}}
+          {{- else }}
+          emptyDir: {sizeLimit: 1Gi}
+          {{- end }}

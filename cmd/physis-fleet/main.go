@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -157,11 +158,17 @@ func supervise(ctx context.Context, name, program string, args []string, pause t
 	}
 }
 
-// ready answers 200 when every substrate of the fleet has been heard from in
-// the last half a minute, the time after which the scheduler gives one up.
+// ready answers 200 once every substrate of the fleet has been heard from.
+// It stays at 200: an agent that is lost later is the scheduler's business,
+// and no reason to cut callers off from the API.
 func ready(c *kube.Client, fleet []substrate) http.Handler {
 	mux := http.NewServeMux()
+	var complete atomic.Bool
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if complete.Load() {
+			fmt.Fprintf(w, "%d substrates\n", len(fleet))
+			return
+		}
 		subs, err := c.ListSubstrates(r.Context())
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
@@ -181,6 +188,7 @@ func ready(c *kube.Client, fleet []substrate) http.Handler {
 			http.Error(w, "no heartbeat of "+strings.Join(silent, ", "), http.StatusServiceUnavailable)
 			return
 		}
+		complete.Store(true)
 		fmt.Fprintf(w, "%d substrates\n", len(fleet))
 	})
 	return mux
